@@ -45,9 +45,9 @@ For standard US outbound calls, use these estimates in the pre-call review. They
 | 20 minutes | $0.67 | $1.33 |
 | 60 minutes | $2.00 | $3.98 |
 
-Use Mini by default for the pilot. Base estimates use $0.0184 per connected minute for Twilio plus $0.015 for Mini or $0.048 for Full. Round only the final amount. History, text, tools, transfers, taxes and fixed fees can increase the bill. Treat 60 minutes as a pricing example. Show the enabled call limit separately.
+Use Realtime Mini for paid test calls and full Realtime for all live business calls, including follow-ups. Show the selected model and its estimated cost before authorization. Base estimates use $0.0184 per connected minute for Twilio plus $0.015 for Mini or $0.048 for Full. Round only the final amount. History, text, tools, transfers, taxes and fixed fees can increase the bill. Treat 60 minutes as a pricing example. Show the enabled call limit separately.
 
-Show elapsed time and estimated spend during calls. Sum all call attempts for the case. Two 20-minute Mini calls total about $1.34 before extras. Count hold time. After each call, use provider usage records where available and label incomplete totals as estimates. Keep the pricing assumptions configurable. No savings from hold detection are assumed.
+Show elapsed time and estimated spend during calls. Sum all call attempts for the case. Two 20-minute live calls total about $2.66 before extras. Count hold time. After each call, use provider usage records where available and label incomplete totals as estimates. Keep the pricing assumptions configurable. No savings from hold detection are assumed.
 
 Sources · [Twilio US Voice](https://www.twilio.com/en-us/voice/pricing/us) · [OpenAI API pricing](https://developers.openai.com/api/docs/pricing) · [Realtime audio accounting](https://developers.openai.com/api/docs/guides/realtime-costs)
 
@@ -131,8 +131,8 @@ Exclude bulk outreach, unsolicited sales, emergency calls, payment processing an
 | Mode | How the owner tests | Expected behavior |
 | --- | --- | --- |
 | Simulation (default) | Choose a sample bill and scripted scenario in the browser. | Exercise the workflow without dialing, provider charges or live credentials. |
-| Call my phone | Confirm a paid test call to the owner’s verified number. Answer as the hospital representative. | Use real Twilio and OpenAI audio with synthetic case data. Show the destination, estimated cost and time limit before dialing. Display a persistent test label, timer and End call. |
-| Live case | After pilot checks, select an approved hospital or insurer and review the case brief. | Require separate authorization for each real call. Exclude simulated and test history from real cases. |
+| Call my phone | Confirm a paid test call to the owner’s verified number. Answer as the hospital representative. | Use Twilio and Realtime Mini with synthetic case data. Show the destination, estimated cost and time limit before dialing. Display a persistent test label, timer and End call. |
+| Live case | After pilot checks, select an approved hospital or insurer and review the case brief. | Use full Realtime. Require separate authorization for each real call. Exclude simulated and test history from real cases. |
 
 **Repeatable owner trial.** From the MacBook, select Call my phone. Answer, interrupt the assistant and give a sample reference H123. End the call unexpectedly. Inspect the saved status, then explicitly start a second test call for the same test case. Confirm the AI remembers H123. Offer a $20 credit and verify the AI waits for approval. Check the email request and final summary. Show the outcome, duration, estimated cost and any errors after each attempt. Allow the owner to mark the trial passed or failed and add notes. Run the audio and hang-up steps first, adding the remaining checks as features ship.
 
@@ -161,6 +161,7 @@ Use synthetic files and a controlled support line. Require all scenarios to pass
 | 17. Profile reuse | Save a synthetic profile, approve date of birth for one hospital and verify the session receives only that field. Update it and repeat with a new approval. Confirm another recipient and a deleted profile yield no prior values. |
 | 18. Sensitive data isolation | Attempt to obtain unapproved fields through speech and uploaded text. Verify no full SSN reaches the model, tools or outbound speech. Check last-four consent, takeover, interrupted cleanup and absence of profile values in saved history and logs. |
 | 19. Case folders | Create two cases for the same hospital with identically named uploads. Add hospital and insurer calls to the first. Rename and reopen it after restart. Verify both calls remain together, no data crosses cases and deleting the first leaves the second and the profile intact. |
+| 20. Model selection | Verify simulation uses no provider, paid tests select Mini and live calls and follow-ups select full Realtime. Check that the quote and recorded model match the session. Reject client overrides and never silently substitute Mini if full Realtime is unavailable. |
 
 During the pilot track confirmed resolution rate by issue type, owner intervention minutes, failed transfers, cost per resolved case including unsuccessful attempts, and differences between estimates and provider charges. Review the first ten external calls before expanding scope.
 

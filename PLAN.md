@@ -13,6 +13,10 @@ For every behavior in every milestone, including bug fixes, write a failing test
 - Test the browser through the backend and temporary storage. Run the offline suite with `npm test` locally and in CI on every PR. Block outbound network calls to providers and omit live credentials in CI. Require a passing suite before merging.
 - Deliver **Call my phone** with the first working voice milestone. Before enabling it, implement owner authentication, signature checks, server-side destination enforcement, explicit cost confirmation, a time limit and End call. Use synthetic data and separate test storage. Keep external destinations disabled. Include setup and repeatable manual test steps with each working milestone.
 
+## Voice model selection
+
+Write failing tests for scenario 20 using fake provider sessions. Resolve the model and pricing together on the server from the authorized mode. Simulation stays offline. Paid test calls use Realtime Mini. Live business calls use full Realtime. Bind the selection to the reviewed quote, verify it at session creation and record it in the call status. If the configured model is unavailable, stop the attempt, close any open call leg and show the error without switching models.
+
 ## Private profile implementation
 
 Implement before live case intake. Start with failing tests for scenarios 17 and 18. Use an owner-scoped encrypted file outside the repository and web root. Keep its encryption key in macOS Keychain. Use authenticated encryption, atomic updates and masked views. Fail closed on a locked keychain, missing approval or invalid file. Keep the optional full SSN separately encrypted and inaccessible to the voice-session builder. Save last four separately for approved use.
@@ -35,7 +39,7 @@ Start with a failing isolation test for scenario 19. Create the [case directory 
 
 ## Pilot acceptance
 
-Run all 19 PRD scenarios using synthetic documents and the test line. Require correct outcome classification, no unauthorized disclosures or commitments, and successful stop or takeover on every applicable test. Include a year-late rebill with conflicting balances and a prior owner payment. Verify that the second call requires authorization and neither a reversal nor a requested hold is treated as proof of liability or protection from collection. Log latency, cost and menu failures. Review failures before dialing a real company.
+Run all 20 PRD scenarios using synthetic documents and the test line. Require correct outcome classification, no unauthorized disclosures or commitments, and successful stop or takeover on every applicable test. Include a year-late rebill with conflicting balances and a prior owner payment. Verify that the second call requires authorization and neither a reversal nor a requested hold is treated as proof of liability or protection from collection. Log latency, cost and menu failures. Review failures before dialing a real company.
 
 ## Version 2 — calls on behalf of each app user
 
