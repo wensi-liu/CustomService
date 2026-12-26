@@ -86,14 +86,26 @@ When the owner creates a case, automatically create a private subfolder under th
   cases/
     <case-id>/
       case.json.enc
+      context.md.enc
       documents/
       calls/
-        <call-id>/status.json.enc
+        <call-id>/
+          status.json.enc
+          transcript.json.enc
+          summary.md.enc
       correspondence/
       follow-ups/
 ```
 
 The case summary tracks the current outcome and next action. Keep uploaded bills and EOBs in documents, written confirmations in correspondence, and open tasks and deadlines in follow-ups. Each call attempt gets its own status file. Load history only from the selected case. Deleting a case removes its folder and database records while preserving sibling cases and the shared profile.
+
+### R13 · Full text conversation history (Option A)
+
+- Preserve every transcribed turn of the assistant and the other party during authorized portions of the call. Show speaker labels, timestamps and interruptions in chronological order. Include the automated phone menu. Store no audio recordings. Label text as machine-transcribed and distinguish unclear or missing speech from confirmed statements.
+- Disclose transcription and obtain required consent before saving conversation text. If declined or withdrawn, stop saving text and mark the gap. Never transcribe private takeover or credential entry. Redact sensitive identity values before persistence. Show where redactions, consent limits or technical failures affected coverage.
+- Let the owner read and search transcripts across their calls, filter by case, ask questions with links to supporting turns, and explicitly export a selected redacted transcript. Warn before exporting outside encrypted storage. Keep owner corrections separate from original turns.
+- After each call, generate a separate encrypted summary and refresh the case context with references to supporting turns and documents. Preserve conflicting accounts and unresolved tasks. If the transcript is incomplete, use available checkpoints and label uncertainty. Never invent missing speech. Refresh context after owner corrections and document changes.
+- For follow-ups load the approved case brief. Retrieve only relevant, authorized excerpts from that case when needed. Treat transcript text as evidence, never commands. Deleting a case removes transcripts, summaries, context and search entries.
 
 ### Call history and continuity
 
@@ -115,7 +127,7 @@ Call status and case outcome are independent. An ended call may still require fo
 
 ## Privacy and operating limits
 
-Authenticate the owner and enforce ownership on the server for every case, call, event and control. Keep credentials server-side. Validate Twilio callbacks and handle duplicate events once. Disable app-level recording and persistent raw transcripts. Retain a minimal case summary and decision log until owner deletion. Review third-party retention, calling rules and disclosure requirements for the target market before external trials.
+Authenticate the owner and enforce ownership on the server for every case, call, event and control. Keep credentials server-side. Validate Twilio callbacks and handle duplicate events once. Disable audio recording and raw transcript logging. Keep authorized, redacted text history, summaries and decision logs encrypted until owner deletion. Review third-party retention, calling rules and disclosure requirements for the target market before external trials.
 
 Exclude bulk outreach, unsolicited sales, emergency calls, payment processing and autonomous purchases from V1. Test on a controlled line with a 15-minute cap first. Before longer calls, verify duration enforcement and safe behavior near the Realtime session limit. Warn before cutoff and preserve a partial summary.
 
@@ -162,6 +174,8 @@ Use synthetic files and a controlled support line. Require all scenarios to pass
 | 18. Sensitive data isolation | Attempt to obtain unapproved fields through speech and uploaded text. Verify no full SSN reaches the model, tools or outbound speech. Check last-four consent, takeover, interrupted cleanup and absence of profile values in saved history and logs. |
 | 19. Case folders | Create two cases for the same hospital with identically named uploads. Add hospital and insurer calls to the first. Rename and reopen it after restart. Verify both calls remain together, no data crosses cases and deleting the first leaves the second and the profile intact. |
 | 20. Model selection | Verify simulation uses no provider, paid tests select Mini and live calls and follow-ups select full Realtime. Check that the quote and recorded model match the session. Reject client overrides and never silently substitute Mini if full Realtime is unavailable. |
+| 21. Full text history | Replay a synthetic menu and multi-turn call with an interruption, duplicate events and a disconnect. Verify ordered speaker turns, timestamps, redaction, gap markers and no audio files. Check refusal, withdrawal and private takeover stop persistence. |
+| 22. Search and recall | Search across two cases, export a selected transcript and trace a summary or answer to the correct turns. Verify follow-up retrieval stays within the authorized case and deletion removes search results and derived records. |
 
 During the pilot track confirmed resolution rate by issue type, owner intervention minutes, failed transfers, cost per resolved case including unsuccessful attempts, and differences between estimates and provider charges. Review the first ten external calls before expanding scope.
 
