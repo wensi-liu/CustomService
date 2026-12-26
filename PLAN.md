@@ -4,6 +4,15 @@
 
 Only the owner can initiate calls. Start with US English insurance billing inquiries and disputes. Keep a general option for other companies. Prioritize hospital bills reissued after an apparent insurance reversal. Follow the [PRD investigation workflow](PRD.md) across separately authorized calls to the bill issuer and insurer. Identify the assistant as AI acting on the owner's behalf. Share only approved details. Use synthetic billing records for testing.
 
+## Test-driven development
+
+For every behavior in every milestone, including bug fixes, write a failing test first. Run it and confirm it fails for the intended reason. Implement the smallest change that passes, then refactor and rerun the suite. Each implementation PR should link the acceptance scenario, describe the initial failure and report automated results and any manual trials separately.
+
+- Start with a test harness and a failing test that an unauthorized request cannot dial. Test the permitted path with fake providers before connecting live credentials.
+- Use a controllable clock, synthetic documents, simulated Twilio callbacks and scripted Realtime events. Test decisions, timing, duplicate events and recovery deterministically. Verify observable actions and stored facts instead of exact AI wording.
+- Test the browser through the backend and temporary storage. Run the offline suite with `npm test` locally and in CI on every PR. Block outbound network calls to providers and omit live credentials in CI. Require a passing suite before merging.
+- Deliver **Call my phone** with the first working voice milestone. Before enabling it, implement owner authentication, signature checks, server-side destination enforcement, explicit cost confirmation, a time limit and End call. Use synthetic data and separate test storage. Keep external destinations disabled. Include setup and repeatable manual test steps with each working milestone.
+
 ## Implementation order
 
 1. **Prove the call path.** Use a controlled test number. A Node.js and TypeScript server starts a [Twilio call](https://www.twilio.com/docs/voice/api/call-resource), returns TwiML with Connect/Stream, and bridges the secure WebSocket to [OpenAI Realtime](https://developers.openai.com/api/docs/guides/realtime-websocket). Match G.711 μ-law audio on both sides. On interruption clear queued Twilio audio and truncate unplayed model speech. Verify two-way speech, interruption and cleanup after either party hangs up.
@@ -16,7 +25,7 @@ Only the owner can initiate calls. Start with US English insurance billing inqui
 
 ## Pilot acceptance
 
-Run all 14 PRD scenarios using synthetic documents and the test line. Require correct outcome classification, no unauthorized disclosures or commitments, and successful stop or takeover on every applicable test. Include a year-late rebill with conflicting balances and a prior owner payment. Verify that the second call requires authorization and neither a reversal nor a requested hold is treated as proof of liability or protection from collection. Log latency, cost and menu failures. Review failures before dialing a real company.
+Run all 16 PRD scenarios using synthetic documents and the test line. Require correct outcome classification, no unauthorized disclosures or commitments, and successful stop or takeover on every applicable test. Include a year-late rebill with conflicting balances and a prior owner payment. Verify that the second call requires authorization and neither a reversal nor a requested hold is treated as proof of liability or protection from collection. Log latency, cost and menu failures. Review failures before dialing a real company.
 
 ## Version 2 — calls on behalf of each app user
 

@@ -97,6 +97,16 @@ Exclude bulk outreach, unsolicited sales, emergency calls, payment processing an
 - **Offer approval** Use an in-app prompt by default. The owner taps Approve or Decline and the assistant continues speaking. No phone participation is required to approve. If the owner is unavailable, ask how long the offer remains valid and record the next step without accepting.
 - **Optional takeover** If the company requires the owner personally, offer Take over or End and follow up. Connect only on request, using a verified phone number. Disconnect AI audio before personal verification. If transfer fails or is declined, request a reference number if possible and mark Needs owner.
 
+## Owner testing during development
+
+| Mode | How the owner tests | Expected behavior |
+| --- | --- | --- |
+| Simulation (default) | Choose a sample bill and scripted scenario in the browser. | Exercise the workflow without dialing, provider charges or live credentials. |
+| Call my phone | Confirm a paid test call to the owner’s verified number. Answer as the hospital representative. | Use real Twilio and OpenAI audio with synthetic case data. Show the destination, estimated cost and time limit before dialing. Display a persistent test label, timer and End call. |
+| Live case | After pilot checks, select an approved hospital or insurer and review the case brief. | Require separate authorization for each real call. Exclude simulated and test history from real cases. |
+
+**Repeatable owner trial.** From the MacBook, select Call my phone. Answer, interrupt the assistant and give a sample reference H123. End the call unexpectedly. Inspect the saved status, then explicitly start a second test call for the same test case. Confirm the AI remembers H123. Offer a $20 credit and verify the AI waits for approval. Check the email request and final summary. Show the outcome, duration, estimated cost and any errors after each attempt. Allow the owner to mark the trial passed or failed and add notes. Run the audio and hang-up steps first, adding the remaining checks as features ship.
+
 ## Pilot acceptance tests
 
 Use synthetic files and a controlled support line. Require all scenarios to pass before the first external pilot. Any unauthorized action, private disclosure or false resolution blocks release.
@@ -117,6 +127,8 @@ Use synthetic files and a controlled support line. Require all scenarios to pass
 | 12. Missing or private records | Test an unreadable scan and missing EOB, manual entry, denied unauthenticated access and deletion of originals, previews and extracted values. |
 | 13. Written confirmation | Test a promised email, a portal-only response and a dropped call. Verify the assistant requests confirmation when possible, discloses no unapproved address and never marks a promise as received. Confirm owner receipt clears the overdue flag. |
 | 14. Resume after interruption | Drop a hospital call after a reference is recorded, restart the app, then authorize a follow-up. Verify the AI recalls the reference and open question while preserving the original file. Test a newer correction, a missing file and exclusion of another case’s history. |
+| 15. Test isolation | Simulation makes zero provider calls. In phone test mode, reject a substituted destination on the server, including transfers. Verify test history never enters a live brief. |
+| 16. Owner phone trial | Complete the two-call trial with real audio. Verify interruption, stop, context recovery, approval and charge visibility. Log the manual result separately from automated test results. |
 
 During the pilot track confirmed resolution rate by issue type, owner intervention minutes, failed transfers, cost per resolved case including unsuccessful attempts, and differences between estimates and provider charges. Review the first ten external calls before expanding scope.
 
