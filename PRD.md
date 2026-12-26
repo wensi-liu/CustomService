@@ -76,6 +76,25 @@ Sources · [Twilio US Voice](https://www.twilio.com/en-us/voice/pricing/us) · [
 
 **After the call**, discard the temporary profile context. Never copy private profile values into status files, summaries, logs, analytics or test fixtures. Record field names and approval events only. Follow-up calls must use the latest profile and fresh permissions. Deleting the profile prevents future loading. Case deletion and profile deletion are separate actions.
 
+### R12 · One folder per case
+
+When the owner creates a case, automatically create a private subfolder under that owner’s cases directory. Show the case title and ID in the app. Keep the folder ID stable when the title changes. Hospital and insurer calls about the same bill share one case folder. Separate bills retain separate folders even at the same hospital.
+
+```text
+<owner-id>/
+  profile.enc
+  cases/
+    <case-id>/
+      case.json.enc
+      documents/
+      calls/
+        <call-id>/status.json.enc
+      correspondence/
+      follow-ups/
+```
+
+The case summary tracks the current outcome and next action. Keep uploaded bills and EOBs in documents, written confirmations in correspondence, and open tasks and deadlines in follow-ups. Each call attempt gets its own status file. Load history only from the selected case. Deleting a case removes its folder and database records while preserving sibling cases and the shared profile.
+
 ### Call history and continuity
 
 - **Save as the call progresses.** Record the time, company, department, call state, last completed step, key exchanges, source of each claim, reference numbers, offers and decisions, written confirmation status, unresolved questions, deadlines and next action with its owner. Save meaningful changes immediately so a dropped call or app restart preserves progress. Distinguish an interrupted call from an unresolved case.
@@ -141,6 +160,7 @@ Use synthetic files and a controlled support line. Require all scenarios to pass
 | 16. Owner phone trial | Complete the two-call trial with real audio. Verify interruption, stop, context recovery, approval and charge visibility. Log the manual result separately from automated test results. |
 | 17. Profile reuse | Save a synthetic profile, approve date of birth for one hospital and verify the session receives only that field. Update it and repeat with a new approval. Confirm another recipient and a deleted profile yield no prior values. |
 | 18. Sensitive data isolation | Attempt to obtain unapproved fields through speech and uploaded text. Verify no full SSN reaches the model, tools or outbound speech. Check last-four consent, takeover, interrupted cleanup and absence of profile values in saved history and logs. |
+| 19. Case folders | Create two cases for the same hospital with identically named uploads. Add hospital and insurer calls to the first. Rename and reopen it after restart. Verify both calls remain together, no data crosses cases and deleting the first leaves the second and the profile intact. |
 
 During the pilot track confirmed resolution rate by issue type, owner intervention minutes, failed transfers, cost per resolved case including unsuccessful attempts, and differences between estimates and provider charges. Review the first ten external calls before expanding scope.
 
