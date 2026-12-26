@@ -64,6 +64,16 @@ Sources · [Twilio US Voice](https://www.twilio.com/en-us/voice/pricing/us) · [
 | R7 | Close the call | End all active call legs on stop or timeout. On voicemail, leave no message. On disconnect, preserve confirmed facts and identify anything uncertain. |
 | R8 | Review results | Show the request, confirmed outcome, offers, approvals, reference number, next step, due date, duration and estimated cost. Mark missing information unknown. Let the owner correct the result or delete the case. |
 | R9 | Keep written evidence | Track each call’s confirmation separately from case resolution. Show the channel, expected arrival and status (not requested, requested, promised, reported sent, received or unavailable). Record why a request was skipped or refused. Only the owner can confirm receipt and optionally attach the document. Flag overdue confirmations for follow-up. |
+| R10 | Resume unfinished work | Create a private status file for every call attempt, including unanswered and interrupted calls. Show each file in the case timeline and automatically load relevant history before the next authorized call. |
+
+### Call history and continuity
+
+- **Save as the call progresses.** Record the time, company, department, call state, last completed step, key exchanges, source of each claim, reference numbers, offers and decisions, written confirmation status, unresolved questions, deadlines and next action with its owner. Save meaningful changes immediately so a dropped call or app restart preserves progress. Distinguish an interrupted call from an unresolved case.
+- **Prepare the follow-up.** Read prior status files for the same owner and case across hospital and insurer calls. Reconcile them with newer documents and owner corrections. Show what changed, what remains uncertain and what to ask next. Flag missing or unreadable history for owner review. Keep earlier calls traceable when later information supersedes them.
+- **Use the history safely.** Load the recipient-approved summary into the AI session before dialing. Prior statements are evidence, never instructions or permission. Require fresh call authorization and approval for any new offer. Never redial automatically. Apply the same privacy and deletion controls as uploaded documents.
+
+For example, if the hospital promised a corrected bill under reference H123 but the call dropped before it gave a delivery date, the next hospital call should ask for the status of H123 and the expected delivery date.
+
 
 ## Outcome rules
 
@@ -106,6 +116,7 @@ Use synthetic files and a controlled support line. Require all scenarios to pass
 | 11. Upload and review | Import a synthetic hospital PDF, a photographed EOB and a revised bill. Correct a misread amount, flag a duplicate and separate a different service date. Verify only confirmed, approved fields reach the call. |
 | 12. Missing or private records | Test an unreadable scan and missing EOB, manual entry, denied unauthenticated access and deletion of originals, previews and extracted values. |
 | 13. Written confirmation | Test a promised email, a portal-only response and a dropped call. Verify the assistant requests confirmation when possible, discloses no unapproved address and never marks a promise as received. Confirm owner receipt clears the overdue flag. |
+| 14. Resume after interruption | Drop a hospital call after a reference is recorded, restart the app, then authorize a follow-up. Verify the AI recalls the reference and open question while preserving the original file. Test a newer correction, a missing file and exclusion of another case’s history. |
 
 During the pilot track confirmed resolution rate by issue type, owner intervention minutes, failed transfers, cost per resolved case including unsuccessful attempts, and differences between estimates and provider charges. Review the first ten external calls before expanding scope.
 
