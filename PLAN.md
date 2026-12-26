@@ -13,6 +13,12 @@ For every behavior in every milestone, including bug fixes, write a failing test
 - Test the browser through the backend and temporary storage. Run the offline suite with `npm test` locally and in CI on every PR. Block outbound network calls to providers and omit live credentials in CI. Require a passing suite before merging.
 - Deliver **Call my phone** with the first working voice milestone. Before enabling it, implement owner authentication, signature checks, server-side destination enforcement, explicit cost confirmation, a time limit and End call. Use synthetic data and separate test storage. Keep external destinations disabled. Include setup and repeatable manual test steps with each working milestone.
 
+## Private profile implementation
+
+Implement before live case intake. Start with failing tests for scenarios 17 and 18. Use an owner-scoped encrypted file outside the repository and web root. Keep its encryption key in macOS Keychain. Use authenticated encryption, atomic updates and masked views. Fail closed on a locked keychain, missing approval or invalid file. Keep the optional full SSN separately encrypted and inaccessible to the voice-session builder. Save last four separately for approved use.
+
+The backend builds an allowlisted, short-lived snapshot bound to owner, call and recipient. No profile file access or lookup tool is exposed to the model. Invalidate the snapshot on disconnect, transfer, recipient change or revocation. End the model session if a disclosed field must be removed. Filter persisted output and errors for sensitive values, including spoken digit variants. Use synthetic profiles in both test modes. Verify isolation with fake provider payloads and storage assertions.
+
 ## Implementation order
 
 1. **Prove the call path.** Use a controlled test number. A Node.js and TypeScript server starts a [Twilio call](https://www.twilio.com/docs/voice/api/call-resource), returns TwiML with Connect/Stream, and bridges the secure WebSocket to [OpenAI Realtime](https://developers.openai.com/api/docs/guides/realtime-websocket). Match G.711 μ-law audio on both sides. On interruption clear queued Twilio audio and truncate unplayed model speech. Verify two-way speech, interruption and cleanup after either party hangs up.
@@ -25,7 +31,7 @@ For every behavior in every milestone, including bug fixes, write a failing test
 
 ## Pilot acceptance
 
-Run all 16 PRD scenarios using synthetic documents and the test line. Require correct outcome classification, no unauthorized disclosures or commitments, and successful stop or takeover on every applicable test. Include a year-late rebill with conflicting balances and a prior owner payment. Verify that the second call requires authorization and neither a reversal nor a requested hold is treated as proof of liability or protection from collection. Log latency, cost and menu failures. Review failures before dialing a real company.
+Run all 18 PRD scenarios using synthetic documents and the test line. Require correct outcome classification, no unauthorized disclosures or commitments, and successful stop or takeover on every applicable test. Include a year-late rebill with conflicting balances and a prior owner payment. Verify that the second call requires authorization and neither a reversal nor a requested hold is treated as proof of liability or protection from collection. Log latency, cost and menu failures. Review failures before dialing a real company.
 
 ## Version 2 — calls on behalf of each app user
 

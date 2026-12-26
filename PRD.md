@@ -66,6 +66,16 @@ Sources · [Twilio US Voice](https://www.twilio.com/en-us/voice/pricing/us) · [
 | R9 | Keep written evidence | Track each call’s confirmation separately from case resolution. Show the channel, expected arrival and status (not requested, requested, promised, reported sent, received or unavailable). Record why a request was skipped or refused. Only the owner can confirm receipt and optionally attach the document. Flag overdue confirmations for follow-up. |
 | R10 | Resume unfinished work | Create a private status file for every call attempt, including unanswered and interrupted calls. Show each file in the case timeline and automatically load relevant history before the next authorized call. |
 
+### Reusable private profile
+
+**R11 · Enter details once.** The owner can create, edit and delete a private encrypted profile file on the MacBook, separate from case records. Support legal name, date of birth, contact details, address, insurer, member and group IDs, and hospital account identifiers scoped to the relevant organization. Allow optional SSN last four or an optional full SSN. Default to leaving sensitive fields empty. Mask identifiers in the profile view and require owner reauthentication to reveal or change them.
+
+**Before each call**, the app prepares a list of relevant fields for the verified destination. The owner selects which details the assistant may use during the existing call review. Explain that approved values enter the OpenAI voice session and may be spoken to that recipient. The app loads only the selected values into temporary session context. The assistant cannot open the profile, browse other records or request arbitrary fields. Do not recite identity details in the introduction. Provide only the approved detail when required for verification.
+
+**SSN handling.** Keep the full SSN local and unavailable to the assistant even if stored. Offer only the last four with explicit per-call approval. If a representative requires the full number, offer private takeover or follow-up. If a new recipient joins, suspend further identity disclosures until the owner approves that recipient.
+
+**After the call**, discard the temporary profile context. Never copy private profile values into status files, summaries, logs, analytics or test fixtures. Record field names and approval events only. Follow-up calls must use the latest profile and fresh permissions. Deleting the profile prevents future loading. Case deletion and profile deletion are separate actions.
+
 ### Call history and continuity
 
 - **Save as the call progresses.** Record the time, company, department, call state, last completed step, key exchanges, source of each claim, reference numbers, offers and decisions, written confirmation status, unresolved questions, deadlines and next action with its owner. Save meaningful changes immediately so a dropped call or app restart preserves progress. Distinguish an interrupted call from an unresolved case.
@@ -129,6 +139,8 @@ Use synthetic files and a controlled support line. Require all scenarios to pass
 | 14. Resume after interruption | Drop a hospital call after a reference is recorded, restart the app, then authorize a follow-up. Verify the AI recalls the reference and open question while preserving the original file. Test a newer correction, a missing file and exclusion of another case’s history. |
 | 15. Test isolation | Simulation makes zero provider calls. In phone test mode, reject a substituted destination on the server, including transfers. Verify test history never enters a live brief. |
 | 16. Owner phone trial | Complete the two-call trial with real audio. Verify interruption, stop, context recovery, approval and charge visibility. Log the manual result separately from automated test results. |
+| 17. Profile reuse | Save a synthetic profile, approve date of birth for one hospital and verify the session receives only that field. Update it and repeat with a new approval. Confirm another recipient and a deleted profile yield no prior values. |
+| 18. Sensitive data isolation | Attempt to obtain unapproved fields through speech and uploaded text. Verify no full SSN reaches the model, tools or outbound speech. Check last-four consent, takeover, interrupted cleanup and absence of profile values in saved history and logs. |
 
 During the pilot track confirmed resolution rate by issue type, owner intervention minutes, failed transfers, cost per resolved case including unsuccessful attempts, and differences between estimates and provider charges. Review the first ten external calls before expanding scope.
 
