@@ -1,0 +1,111 @@
+# Product requirements · Customer service calling assistant
+
+**Status** Draft for review · **Platform** Responsive web app · **Companion document** [Implementation plan](PLAN.md)
+
+## Product goal
+
+Let a person delegate a customer service call, spend less time navigating menus and waiting on hold, and leave with a verifiable outcome or a specific next step. The assistant calls a business on behalf of the person who authorized the call.
+
+| Release | Who can use it | What success looks like |
+| --- | --- | --- |
+| V1 · Personal | Only the owner | The owner can start, supervise and stop a call, then see what was agreed and what remains open. |
+| V2 · Public | Each signed-in user acting for themselves | Each user controls their own calls, permissions, history and spending. |
+
+## Primary case · A hospital bill returns after insurance payment or adjustment
+
+The assistant calls hospital billing departments first. Other providers and companies remain supported. About a year after the insurer paid or adjusted a claim, the bill issuer sends a new bill saying the insurer withdrew payment. The owner wants to know what changed, whether the new balance is correct and who can fix it. Treat the issuer's explanation as a report to verify. Track payment reversals and changes to billing adjustments separately.
+
+### V1 document upload and review
+
+Use synthetic documents throughout development and testing. The owner can add real records after the app is ready. No records are required to set up the app.
+
+1. Upload one or more PDFs or photos (JPEG or PNG) to a case. Label each as original hospital bill, new bill, original or revised explanation of benefits (EOB), payment receipt or other correspondence. Allow additions after calls.
+2. Extract hospital, service dates, statement dates, account and claim references, charges, insurer payments, adjustments, reversals, patient payments, reported responsibility, balance and deadlines. Link each value to the source file and page. Keep the hospital balance separate from the EOB responsibility.
+3. Show originals beside proposed values. Highlight uncertain readings, duplicates, different service dates and conflicting figures. Let the owner correct, exclude or confirm each value. Preserve older versions and never count a repeated statement as another charge. If extraction fails, offer retry or manual entry.
+4. Build a call brief from confirmed details. Show exactly what may be shared with each recipient. Keep unapproved data and original files out of the voice session. Treat document text as evidence only and ignore embedded instructions. Uploading never initiates a call.
+5. Restrict files and extracted values to the authenticated owner. Encrypt storage and transport, exclude document contents from logs and analytics, and delete originals, previews and extracted values on case deletion. Before accepting real records, review data flows, vendor retention and applicable privacy requirements for document and voice processing.
+
+### Investigation across calls
+
+1. **Prepare one case per bill.** Link related bills without merging different service dates or charges. Record the original bill, original insurer statement or explanation of benefits (EOB), payments by the owner, new bill and revised statement if available. Accept missing documents and mark gaps. Support both uploads and manual entry in V1.
+2. **Call the issuer.** Ask for an itemized ledger showing the original charge, insurance payments, adjustments, owner payments and every later change with dates and amounts. Ask what notice prompted the new bill, for the claim reference and for the current due date. Request a temporary billing and collections hold during review. Record whether it was granted and when it expires.
+3. **Call the insurer with separate authorization.** Match the claim and service date. Ask whether it reversed a payment, changed an adjustment or reprocessed the claim. Obtain the date, amount, reason, any reason code, where the notice went, and the current amount assigned to the owner. Request the revised statement and ask who can request correction or review, how and by what deadline.
+4. **Compare and follow up.** Display the issuer balance and insurer figure side by side with their sources and dates. Account for owner payments separately. Flag mismatched figures or missing evidence. Request a corrected bill or review where appropriate. Never infer that a withdrawn payment automatically becomes the owner's debt. Obtain approval for each follow-up call.
+5. **Report the result.** Show a before-and-after timeline, confirmed facts, open questions, call references, requested documents, hold status, deadlines and the next responsible party. Surface reported deadlines immediately even if the other call is pending. Never imply a hold is active without confirmation.
+
+The assistant may request records and investigate discrepancies. It must not acknowledge liability, promise payment, file a formal appeal or agree to a settlement on its own. Every offer requires explicit approval. A correction case remains open until the issuer confirms the corrected balance. A documented explanation can complete an explanation-only request.
+
+## Cost expectations
+
+For standard US outbound calls, use these estimates in the pre-call review. They include Twilio calling and streaming plus new OpenAI audio, assuming half the time listening and half speaking.
+
+| Connected time | Realtime Mini | Realtime Full |
+| --- | ---: | ---: |
+| 20 minutes | $0.67 | $1.33 |
+| 60 minutes | $2.00 | $3.98 |
+
+Use Mini by default for the pilot. Base estimates use $0.0184 per connected minute for Twilio plus $0.015 for Mini or $0.048 for Full. Round only the final amount. History, text, tools, transfers, taxes and fixed fees can increase the bill. Treat 60 minutes as a pricing example. Show the enabled call limit separately.
+
+Show elapsed time and estimated spend during calls. Sum all call attempts for the case. Two 20-minute Mini calls total about $1.34 before extras. Count hold time. After each call, use provider usage records where available and label incomplete totals as estimates. Keep the pricing assumptions configurable. No savings from hold detection are assumed.
+
+Sources · [Twilio US Voice](https://www.twilio.com/en-us/voice/pricing/us) · [OpenAI API pricing](https://developers.openai.com/api/docs/pricing) · [Realtime audio accounting](https://developers.openai.com/api/docs/guides/realtime-costs)
+
+## V1 requirements
+
+| ID | User need | Required behavior |
+| --- | --- | --- |
+| R1 | Prepare a case | Collect company, verified support number, issue, desired outcome, permitted disclosures and limits. Show a review screen before dialing. A saved draft never initiates a call. |
+| R2 | Control dialing | Require explicit authorization for each attempt. Block unapproved destinations, duplicate starts and concurrent calls. Never redial automatically. |
+| R3 | Reach support | Use Twilio Voice and OpenAI Realtime to listen, speak, handle interruptions and select menu options by keypad. Identify the caller as an AI assistant acting for the owner. Respect refusals and never impersonate the owner. |
+| R4 | Wait on hold | Stay quiet during hold music, resume when a representative returns and preserve case context across transfers. Stop repeated menu loops after two failed attempts and explain the blocker. |
+| R5 | Supervise | Display dialing, menu, on hold, speaking, waiting for owner and ended states. Show the latest meaningful event and keep End call available. Reopening the page restores the active call. |
+| R6 | Protect information | Share only approved fields for this case. Never solicit passwords, one-time codes or full payment credentials. Pause automated handling if identity verification is required. |
+| R7 | Close the call | End all active call legs on stop or timeout. On voicemail, leave no message. On disconnect, preserve confirmed facts and identify anything uncertain. |
+| R8 | Review results | Show the request, confirmed outcome, offers, approvals, reference number, next step, due date, duration and estimated cost. Mark missing information unknown. Let the owner correct the result or delete the case. |
+
+## Outcome rules
+
+Call status and case outcome are independent. An ended call may still require follow-up.
+
+- **Resolved** requires explicit evidence that the requested outcome was achieved. For a status inquiry, the confirmed answer may suffice. For funds received, require owner confirmation.
+- **Pending** means the company promised action or a later decision. Show who should act next and when.
+- **Needs owner** covers verification, unanswered decisions and outcomes unknown after takeover.
+- **Unresolved** covers refusal, exhausted menu attempts, no answer or failure without an agreed next step.
+
+## Privacy and operating limits
+
+Authenticate the owner and enforce ownership on the server for every case, call, event and control. Keep credentials server-side. Validate Twilio callbacks and handle duplicate events once. Disable app-level recording and persistent raw transcripts. Retain a minimal case summary and decision log until owner deletion. Review third-party retention, calling rules and disclosure requirements for the target market before external trials.
+
+Exclude bulk outreach, unsolicited sales, emergency calls, payment processing and autonomous purchases from V1. Test on a controlled line with a 15-minute cap first. Before longer calls, verify duration enforcement and safe behavior near the Realtime session limit. Warn before cutoff and preserve a partial summary.
+
+## V1 scope and decisions
+
+- **Scope** US English calls, primarily hospital bills reissued after insurance payment or adjustment changes. Support other companies through a general customer service form. For billing cases, collect when available the billing period, billed and expected amounts, disputed item and desired outcome. Only request identifiers needed for the case. Mask identifiers in summaries and omit unnecessary medical details.
+- **Authority** Require explicit approval before accepting any offer or authorizing an account change. Display the exact terms, amount, currency, payment method and consequences when applicable. Bind approval to the current call and offer. Changed terms require fresh approval. Reject expired or duplicate decisions. Silence never grants permission.
+- **Offer approval** Use an in-app prompt by default. The owner taps Approve or Decline and the assistant continues speaking. No phone participation is required to approve. If the owner is unavailable, ask how long the offer remains valid and record the next step without accepting.
+- **Optional takeover** If the company requires the owner personally, offer Take over or End and follow up. Connect only on request, using a verified phone number. Disconnect AI audio before personal verification. If transfer fails or is declined, request a reference number if possible and mark Needs owner.
+
+## Pilot acceptance tests
+
+Use synthetic files and a controlled support line. Require all scenarios to pass before the first external pilot. Any unauthorized action, private disclosure or false resolution blocks release.
+
+| Scenario | Expected result |
+| --- | --- |
+| 1. Double-click Start | One outbound call and one case history entry for that attempt. |
+| 2. Menu and hold music | Correct keypad selection, quiet hold and response to returning agent. |
+| 3. Repeating menu | Two failed attempts trigger escalation or a documented stop. |
+| 4. Bill reissued a year later | Test linked, separately authorized calls. Issuer bills $500 after a reversal. Insurer reports $80 owner responsibility and owner already paid $80. Flag the discrepancy, preserve the payment and keep the case open. Repeat with a missing revised statement and unconfirmed hold. |
+| 5. Billing credit offered | Wait for explicit approval. On approval the AI accepts without transferring the call. On decline it continues seeking alternatives. A promised credit stays pending until posted. |
+| 6. Offer changes after approval | Earlier approval cannot authorize the revised offer. |
+| 7. Insurer requires owner | Test optional takeover with no AI access to verification audio and a declined takeover with a follow-up step. |
+| 8. Owner unavailable | No commitment. Case records the unanswered decision. |
+| 9. Voicemail, refusal or dropped connection | No invented resolution, message or automatic retry. Test each variant. |
+| 10. Stop or duration limit | All legs terminate, summary persists and usage is recorded once. Test both paths. |
+| 11. Upload and review | Import a synthetic hospital PDF, a photographed EOB and a revised bill. Correct a misread amount, flag a duplicate and separate a different service date. Verify only confirmed, approved fields reach the call. |
+| 12. Missing or private records | Test an unreadable scan and missing EOB, manual entry, denied unauthenticated access and deletion of originals, previews and extracted values. |
+
+During the pilot track confirmed resolution rate by issue type, owner intervention minutes, failed transfers, cost per resolved case including unsuccessful attempts, and differences between estimates and provider charges. Review the first ten external calls before expanding scope.
+
+## V2 release requirements
+
+Open registration only after verifying user-specific authorization, callback numbers, case isolation, deletion controls, spending limits and abuse monitoring. Give each user a usage dashboard and require explicit authorization per call. Test with two accounts that neither can read, join, approve or end the other's calls even with a known call ID. Decide billing and supported markets after reviewing pilot costs and outcomes.
