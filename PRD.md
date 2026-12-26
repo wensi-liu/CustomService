@@ -31,7 +31,8 @@ Use synthetic documents throughout development and testing. The owner can add re
 2. **Call the issuer.** Ask for an itemized ledger showing the original charge, insurance payments, adjustments, owner payments and every later change with dates and amounts. Ask what notice prompted the new bill, for the claim reference and for the current due date. Request a temporary billing and collections hold during review. Record whether it was granted and when it expires.
 3. **Call the insurer with separate authorization.** Match the claim and service date. Ask whether it reversed a payment, changed an adjustment or reprocessed the claim. Obtain the date, amount, reason, any reason code, where the notice went, and the current amount assigned to the owner. Request the revised statement and ask who can request correction or review, how and by what deadline.
 4. **Compare and follow up.** Display the issuer balance and insurer figure side by side with their sources and dates. Account for owner payments separately. Flag mismatched figures or missing evidence. Request a corrected bill or review where appropriate. Never infer that a withdrawn payment automatically becomes the owner's debt. Obtain approval for each follow-up call.
-5. **Report the result.** Show a before-and-after timeline, confirmed facts, open questions, call references, requested documents, hold status, deadlines and the next responsible party. Surface reported deadlines immediately even if the other call is pending. Never imply a hold is active without confirmation.
+5. **Request written confirmation before hanging up.** On each hospital or insurer call, even if the issue remains open, ask the representative to email the address on file. Request the reference number, explanation of any reversal, current balance, commitments, deadlines and next steps as applicable. Ask when to expect it. Never supply a new address without explicit approval. For sensitive details, request a secure message with an email notification. If email is unavailable, ask for a portal copy or mailed letter.
+6. **Report the result.** Show a before-and-after timeline, confirmed facts, open questions, call references, requested documents, hold status, deadlines and the next responsible party. Surface reported deadlines immediately even if the other call is pending. Never imply a hold is active without confirmation.
 
 The assistant may request records and investigate discrepancies. It must not acknowledge liability, promise payment, file a formal appeal or agree to a settlement on its own. Every offer requires explicit approval. A correction case remains open until the issuer confirms the corrected balance. A documented explanation can complete an explanation-only request.
 
@@ -62,6 +63,7 @@ Sources · [Twilio US Voice](https://www.twilio.com/en-us/voice/pricing/us) · [
 | R6 | Protect information | Share only approved fields for this case. Never solicit passwords, one-time codes or full payment credentials. Pause automated handling if identity verification is required. |
 | R7 | Close the call | End all active call legs on stop or timeout. On voicemail, leave no message. On disconnect, preserve confirmed facts and identify anything uncertain. |
 | R8 | Review results | Show the request, confirmed outcome, offers, approvals, reference number, next step, due date, duration and estimated cost. Mark missing information unknown. Let the owner correct the result or delete the case. |
+| R9 | Keep written evidence | Track each call’s confirmation separately from case resolution. Show the channel, expected arrival and status (not requested, requested, promised, reported sent, received or unavailable). Record why a request was skipped or refused. Only the owner can confirm receipt and optionally attach the document. Flag overdue confirmations for follow-up. |
 
 ## Outcome rules
 
@@ -103,6 +105,7 @@ Use synthetic files and a controlled support line. Require all scenarios to pass
 | 10. Stop or duration limit | All legs terminate, summary persists and usage is recorded once. Test both paths. |
 | 11. Upload and review | Import a synthetic hospital PDF, a photographed EOB and a revised bill. Correct a misread amount, flag a duplicate and separate a different service date. Verify only confirmed, approved fields reach the call. |
 | 12. Missing or private records | Test an unreadable scan and missing EOB, manual entry, denied unauthenticated access and deletion of originals, previews and extracted values. |
+| 13. Written confirmation | Test a promised email, a portal-only response and a dropped call. Verify the assistant requests confirmation when possible, discloses no unapproved address and never marks a promise as received. Confirm owner receipt clears the overdue flag. |
 
 During the pilot track confirmed resolution rate by issue type, owner intervention minutes, failed transfers, cost per resolved case including unsuccessful attempts, and differences between estimates and provider charges. Review the first ten external calls before expanding scope.
 
