@@ -177,6 +177,51 @@
       overflow: auto;
       font-size: 14px;
     }
+
+    dialog {
+      color: inherit;
+      border: 0;
+      border-radius: 18px;
+      padding: 24px;
+      width: min(94vw, 620px);
+      max-height: 88vh;
+      box-shadow: 0 20px 80px #142e2960;
+    }
+    dialog::backdrop {
+      background: #0a282378;
+    }
+    dialog fieldset {
+      border: 1px solid #d4dfda;
+      border-radius: 12px;
+      margin: 14px 0;
+      padding: 15px;
+    }
+    .profileGrid {
+      display: grid;
+      grid-template-columns: repeat(auto-fit, minmax(190px, 1fr));
+      gap: 6px 15px;
+    }
+    #profileFields label,
+    dialog label {
+      font-size: 14px;
+      font-weight: 600;
+    }
+    #shareFields label {
+      background: #eef5f2;
+      padding: 4px 10px;
+      border-radius: 9px;
+    }
+    #profileError,
+    #approvalError {
+      color: #993d32;
+    }
+    #profileInfo {
+      flex: 1;
+    }
+    #deleteProfile {
+      background: white;
+      color: #993d32;
+    }
   </style>
   <main>
     <header>CALL DESK &nbsp; / &nbsp; PERSONAL TEST LINE</header>
@@ -196,6 +241,11 @@
       <section hidden id="desk">
         <b>TEST ONLY · SYNTHETIC DATA</b>
         <h1>Call desk</h1>
+        <div class="row">
+          <div id="profileInfo" class="muted">Private rehearsal profile</div>
+          <button class="light" id="manageProfile">Manage profile</button>
+        </div>
+        <h2>Case</h2>
         <div class="row">
           <select aria-label="Current case" id="cases"></select
           ><button class="light" id="new">New case</button>
@@ -236,6 +286,16 @@
             <time id="timer"></time><strong id="status"></strong>
             <div id="script"></div>
           </aside>
+          <div hidden id="sharing">
+            <h3>Share for this phone test</h3>
+            <p class="muted">
+              Only checked fields enter OpenAI’s voice session. The assistant
+              may speak them to your verified phone. Each call needs fresh
+              approval.
+            </p>
+            <select id="recipient" aria-label="Rehearsal organization"></select>
+            <div id="shareFields" class="row"></div>
+          </div>
           <p id="quote"></p>
           <label class="row"
             ><input type="checkbox" id="consent" />I consent to saving a text
@@ -278,6 +338,46 @@
       <div role="alert" id="error"></div>
     </article>
   </main>
+  <dialog id="profileDialog" aria-labelledby="profileTitle">
+    <div class="row">
+      <h2 id="profileTitle">Private rehearsal profile</h2>
+      <button class="light" id="closeProfile">Close</button>
+    </div>
+    <p>
+      Use fictional details only. Your Mac encrypts this file separately from
+      your cases. Closing this window hides the values.
+    </p>
+    <label id="passLabel" for="profilePass">Profile passphrase</label>
+    <input
+      autocomplete="off"
+      id="profilePass"
+      type="password"
+      maxlength="256"
+    />
+    <div id="profileError" role="alert"></div>
+    <button id="revealProfile">Unlock and edit</button>
+    <button id="deleteProfile">Delete profile</button>
+    <div id="profileFields" hidden>
+      <div class="profileGrid" id="personalFields"></div>
+      <p class="muted">
+        Full test SSNs must begin with 000. The full number stays local. Its
+        last four replace the last-four field when saved.
+      </p>
+      <h3>Hospitals and insurers</h3>
+      <div id="orgs"></div>
+      <button class="light" id="addOrg">Add organization</button>
+      <button id="saveProfile">Save encrypted profile</button>
+    </div>
+  </dialog>
+  <dialog id="approval" aria-labelledby="reviewTitle">
+    <h2 id="reviewTitle">Approve this phone test</h2>
+    <p id="reviewText" class="text"></p>
+    <label for="approvePass">Profile passphrase</label
+    ><input id="approvePass" type="password" autocomplete="off" />
+    <p id="approvalError" role="alert"></p>
+    <button class="light" id="cancelReview">Cancel</button>
+    <button id="approveCall">Approve and call</button>
+  </dialog>
   <script>
     const el = (id) => document.getElementById(id);
     let key = "",
@@ -385,6 +485,15 @@
             "muted",
           ),
         );
+        if (x.approvedFields?.length)
+          d.append(
+            node(
+              "p",
+              "Approved for this attempt · " +
+                x.approvedFields.map((f) => labels[f]).join(", "),
+              "muted",
+            ),
+          );
         if (x.gaps.length) d.append(node("p", x.gaps.join(" · "), "muted"));
         d.append(node("b", "SUMMARY"));
         if (!x.summary)
@@ -494,6 +603,7 @@
         el("search").value = "";
       }
       selected = id;
+      resetSharing();
       el("cases").value = id;
       el("brief").textContent = current().context || "No phone history yet.";
       el("note").value = current().note;
@@ -550,12 +660,13 @@
       await api("/withdraw");
       await update("/status");
     });
-    async function update(path) {
+    async function update(path, ticket) {
       if (busy && path === "/status") return;
       busy = true;
       try {
         const s = await api(path, {
           id: selected,
+          ticket,
           consent: el("consent").checked,
           confirm: path === "/confirm-test",
           context: current()?.context,
@@ -572,7 +683,10 @@
           if (active && loaded) {
             list = (await api("/history")).cases;
             render();
-          } else await refresh();
+          } else {
+            await refresh();
+            if (!active) await loadProfile();
+          }
         }
         const last = current()?.calls[0];
         el("script").textContent =
@@ -588,6 +702,8 @@
         for (const id of [
           "simulate",
           "new",
+          "manageProfile",
+          "recipient",
           "create",
           "cases",
           "save",
@@ -596,6 +712,8 @@
           "delete",
         ])
           el(id).disabled = active;
+        ownerPhone = s.to;
+        el("sharing").hidden = active || !profile.version;
         el("dial").disabled = active || !s.to;
         el("stop").disabled = !active;
         el("withdraw").hidden = !active || s.status === "Simulating";
@@ -614,9 +732,230 @@
     };
     el("simulate").onclick = () => update("/simulate");
     el("stop").onclick = () => update("/stop");
+    let profile = { version: "", fields: [], organizations: [] },
+      ownerPhone = "",
+      review;
+    const labels = {
+      name: "Legal name",
+      dob: "Date of birth",
+      phone: "Phone",
+      address: "Address",
+      email: "Email",
+      last4: "SSN last four",
+      ssn: "Full test SSN (optional)",
+      organization: "Organization name",
+      member: "Member ID",
+      group: "Group number",
+      account: "Hospital account",
+    };
+    function shareOptions() {
+      const org = profile.organizations[Number(el("recipient").value)];
+      const options = [...profile.fields, ...(org?.fields || [])];
+      el("shareFields").replaceChildren(
+        ...options.map((f) => {
+          const label = node("label", ""),
+            box = node("input", "");
+          box.type = "checkbox";
+          box.id = "share-" + f;
+          box.value = f;
+          label.append(box, " " + labels[f]);
+          return label;
+        }),
+      );
+    }
+    function resetSharing() {
+      el("recipient").replaceChildren(
+        new Option("Personal fields only", -1),
+        ...profile.organizations.map((org, i) => new Option(org.label, i)),
+      );
+      shareOptions();
+    }
+    el("recipient").onchange = shareOptions;
+    async function loadProfile() {
+      profile = (await api("/profile/status")).profile;
+      el("manageProfile").textContent = profile.version
+        ? "Manage profile"
+        : "Create profile";
+      el("profileInfo").textContent = profile.version
+        ? "Encrypted on this Mac · " +
+          profile.fields.length +
+          " personal fields · " +
+          profile.organizations.length +
+          " organizations"
+        : "No rehearsal profile saved";
+      el("sharing").hidden = active || !profile.version;
+      resetSharing();
+    }
+    function inputField(k, v) {
+      const label = node("label", labels[k]),
+        box = node("input", "");
+      box.name = k;
+      box.autocomplete = "off";
+      box.maxLength = 150;
+      box.value = v || "";
+      if (k === "dob") box.type = "date";
+      if (k === "ssn" || k === "last4") {
+        box.type = "password";
+        box.maxLength = k === "ssn" ? 9 : 4;
+        box.inputMode = "numeric";
+      }
+      if (!["organization", "member", "account", "group"].includes(k))
+        box.id = "pf-" + k;
+      label.append(box);
+      return label;
+    }
+    function addOrg(values = {}) {
+      const group = node("fieldset", "", "profileGrid");
+      for (const f of ["organization", "account", "member", "group"])
+        group.append(inputField(f, values[f]));
+      const remove = node("button", "Remove organization", "light");
+      remove.onclick = () => group.remove();
+      group.append(remove);
+      el("orgs").append(group);
+    }
+    el("addOrg").onclick = () => addOrg();
+    function editProfile(values) {
+      el("personalFields").replaceChildren(
+        ...["name", "dob", "email", "phone", "address", "last4", "ssn"].map(
+          (f) => inputField(f, values[f]),
+        ),
+      );
+      el("orgs").replaceChildren();
+      for (const row of values.organizations || []) addOrg(row);
+      el("profileFields").hidden = false;
+      el("revealProfile").hidden = true;
+      el("profilePass").readOnly = !!profile.version;
+      refreshLock();
+    }
+    let lockTimer;
+    function refreshLock() {
+      clearTimeout(lockTimer);
+      lockTimer = setTimeout(() => el("profileDialog").close(), 120000);
+    }
+    el("profileDialog").oninput = refreshLock;
+    function lockProfile() {
+      clearTimeout(lockTimer);
+      el("profileFields").hidden = true;
+      el("personalFields").replaceChildren();
+      el("orgs").replaceChildren();
+      el("profilePass").value = "";
+      el("profilePass").readOnly = false;
+      el("profileError").textContent = "";
+    }
+    el("manageProfile").onclick = () => {
+      lockProfile();
+      el("passLabel").textContent = profile.version
+        ? "Enter your profile passphrase"
+        : "Create a passphrase (12+ characters). Keep it safe. It cannot be reset.";
+      el("deleteProfile").hidden = !profile.version;
+      el("revealProfile").hidden = !profile.version;
+      if (!profile.version) editProfile({});
+      el("profileDialog").showModal();
+      refreshLock();
+    };
+    el("profileDialog").onclose = lockProfile;
+    el("closeProfile").onclick = () => el("profileDialog").close();
+    function readFields(container) {
+      return Object.fromEntries(
+        [...container.querySelectorAll("input")].map((n) => [n.name, n.value]),
+      );
+    }
+    async function manage(op) {
+      const pass = el("profilePass").value;
+      if (pass.length < 12) {
+        el("profileError").textContent = "Use at least 12 characters.";
+        return;
+      }
+      const data = { pass, version: profile.version };
+      if (op === "save") {
+        data.values = {
+          ...readFields(el("personalFields")),
+          organizations: [...el("orgs").children].map(readFields),
+        };
+        if (data.values.ssn && !/^000\d{6}$/.test(data.values.ssn)) {
+          el("profileError").textContent =
+            "Test SSNs must be nine digits beginning with 000.";
+          return;
+        }
+        if (data.values.last4 && !/^\d{4}$/.test(data.values.last4)) {
+          el("profileError").textContent = "Enter exactly four digits.";
+          return;
+        }
+      }
+      if (
+        op === "delete" &&
+        !confirm("Delete the encrypted profile? Your cases will remain.")
+      )
+        return;
+      try {
+        const result = await api("/profile/" + op, data);
+        if (op === "reveal") {
+          if (el("profileDialog").open) editProfile(result.values);
+          return;
+        }
+        await loadProfile();
+        el("profileDialog").close();
+      } catch {
+        el("profileError").textContent =
+          "Check your passphrase and unique organization names. Refresh if the profile changed.";
+      }
+    }
+    for (const op of ["save", "reveal", "delete"])
+      el(op + "Profile").onclick = () => manage(op);
+    el("approval").onclose = () => {
+      el("approvePass").value = "";
+      review = undefined;
+    };
+    el("cancelReview").onclick = () => el("approval").close();
+    el("approveCall").onclick = async () => {
+      const requested = review;
+      el("approveCall").disabled = true;
+      try {
+        const r = await api("/profile/review", {
+          ...requested,
+          pass: el("approvePass").value,
+        });
+        if (!el("approval").open || requested !== review) return;
+        el("approval").close();
+        resetSharing();
+        await update("/confirm-test", r.ticket);
+      } catch {
+        el("approvalError").textContent =
+          "Approval failed. Check your passphrase or refresh the case.";
+      } finally {
+        el("approveCall").disabled = false;
+      }
+    };
+
     el("dial").onclick = () => {
       if (el("note").value !== current().note) {
         alert("Save your notes before calling.");
+        return;
+      }
+      const fields = [
+        ...el("shareFields").querySelectorAll("input:checked"),
+      ].map((x) => x.value);
+      if (fields.length) {
+        review = {
+          id: selected,
+          version: profile.version,
+          to: ownerPhone,
+          org: Number(el("recipient").value),
+          fields,
+        };
+        el("reviewText").textContent =
+          current().name +
+          " · " +
+          el("recipient").selectedOptions[0].textContent +
+          "\n" +
+          el("quote").textContent +
+          "\n\nSend to OpenAI for this call only: " +
+          fields.map((f) => labels[f]).join(", ") +
+          ". The assistant can speak these details. Transcript " +
+          (el("consent").checked ? "on" : "off") +
+          ".";
+        el("approvalError").textContent = "";
+        el("approval").showModal();
         return;
       }
       if (

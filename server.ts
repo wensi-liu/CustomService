@@ -1,3 +1,5 @@
+import { join } from "node:path";
+import { Profile } from "./profile.ts";
 import { createServer } from "node:http";
 import { readFileSync } from "node:fs";
 import { randomBytes } from "node:crypto";
@@ -20,6 +22,7 @@ const {
 const test = !!process.env.DESK_TEST_ROOT;
 const port = test ? 43210 : 3210;
 const db = openHistory();
+const profile = new Profile(join(db.root, "..", "profile.enc"), db.key);
 if (!db.list().length) db.create("Hospital rehearsal");
 const enabled =
   !test &&
@@ -98,6 +101,7 @@ createServer(async (req, res) => {
       req.url!,
       supplied,
       JSON.parse(raw || "{}"),
+      profile,
     );
     res
       .writeHead(result.code, { "Content-Type": "application/json" })

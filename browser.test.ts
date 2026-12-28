@@ -37,6 +37,27 @@ test(
     await page.click("#unlock");
     await page.waitForSelector("#simulate");
     assert.ok(await page.isDisabled("#dial"));
+    const password = "synthetic-test-passphrase";
+    await page.click("#manageProfile");
+    await page.fill("#pf-name", "Olive Tester");
+    await page.fill("#pf-last4", "0456");
+    await page.click("#addOrg");
+    await page.fill("[name=organization]", "Clinic north");
+    await page.fill("[name=account]", "H732");
+    await page.fill("#profilePass", password);
+    await page.click("#saveProfile");
+    await page.waitForSelector("#share-name");
+    assert.doesNotMatch(await page.innerText("body"), /Olive Tester|0456|H732/);
+    await page.check("#share-name");
+    await page.click("#manageProfile");
+    await page.fill("#profilePass", password);
+    await page.click("#revealProfile");
+    await page.waitForSelector("#pf-name");
+    assert.equal(await page.inputValue("#pf-name"), "Olive Tester");
+    await page.fill("#pf-name", "Olive Updated");
+    await page.click("#saveProfile");
+    await page.waitForSelector("#profileDialog", { state: "hidden" });
+    assert.equal(await page.isChecked("#share-name"), false);
     await page.click("#simulate");
     await page.getByText("Simulating", { exact: true }).waitFor();
     await page.locator("#script").getByText(/H123/).waitFor({ timeout: 8000 });
@@ -74,5 +95,12 @@ test(
         "Another case",
     );
     assert.doesNotMatch(await page.innerText("#brief"), /H456/);
+    await page.click("#manageProfile");
+    await page.fill("#profilePass", password);
+    page.once("dialog", (d) => d.accept());
+    await page.click("#deleteProfile");
+    await page.waitForSelector("#profileDialog", { state: "hidden" });
+    assert.equal(await page.locator("#share-name").count(), 0);
+    assert.equal(await page.locator("#cases option").count(), 2);
   },
 );

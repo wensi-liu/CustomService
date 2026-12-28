@@ -1,3 +1,4 @@
+import type { Profile, Snapshot } from "./profile.ts";
 import { control } from "./web.ts";
 import type { Calls } from "./call.ts";
 import type { History } from "./history.ts";
@@ -8,9 +9,31 @@ export async function desk(
   path: string,
   key: string,
   data: Record<string, unknown>,
+  profile?: Profile,
 ) {
   if (!key || key !== calls.key) return { code: 401 };
   const id = String(data.id ?? "");
+  if (profile && path.startsWith("/profile/")) {
+    if (calls.path) return { code: 409 };
+    const pass = String(data.pass ?? "");
+    try {
+      if (path === "/profile/status")
+        return { code: 200, profile: profile.summary() };
+      if (path === "/profile/reveal")
+        return { code: 200, values: profile.reveal(pass) };
+      if (path === "/profile/save")
+        profile.save(pass, data.values, String(data.version ?? ""));
+      else if (path === "/profile/delete") profile.remove(pass);
+      else if (path === "/profile/review") {
+        db.get(id);
+        if (data.to !== to) return { code: 409 };
+        return { code: 200, ticket: profile.review(pass, to, data) };
+      } else return { code: 404 };
+      return { code: 200, profile: profile.summary() };
+    } catch {
+      return { code: 403 };
+    }
+  }
   if (path === "/history") return { code: 200, cases: db.list() };
   if (path === "/withdraw") {
     calls.journal?.withdraw();
@@ -21,14 +44,15 @@ export async function desk(
     ["/create", "/note", "/delete", "/simulate", "/confirm-test"].includes(path)
   ) {
     if (calls.path) return { code: 409 };
+    const filter = profile?.filter() ?? ((s: string) => s);
     if (path === "/create")
-      return { code: 200, id: db.create(String(data.name ?? "")).id };
+      return { code: 200, id: db.create(filter(String(data.name ?? ""))).id };
     if (path === "/delete") {
       db.remove(id);
       return { code: 200 };
     }
     if (path === "/note") {
-      db.note(id, String(data.note ?? ""));
+      db.note(id, filter(String(data.note ?? "")));
       return { code: 200 };
     }
     const simulation = path === "/simulate";
@@ -40,10 +64,21 @@ export async function desk(
         typeof data.consent !== "boolean")
     )
       return { code: 409 };
+    let snapshot: Snapshot = { fields: {}, scrub: filter };
+    if (data.ticket !== undefined) {
+      if (simulation || !profile) return { code: 403 };
+      try {
+        snapshot = profile.consume(data.ticket, to, id);
+      } catch {
+        return { code: 403 };
+      }
+    }
+    profile?.clear();
     const log = (calls.journal = db.begin(
       id,
       simulation ? "simulation" : "phone",
       simulation || data.consent === true,
+      snapshot,
     ));
     if (simulation) {
       const script = [
