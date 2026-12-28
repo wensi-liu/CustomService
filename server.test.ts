@@ -24,3 +24,17 @@ test("browser controls require owner and bound destination", async () => {
   assert.equal((await action("/stop", "bad")).code, 401);
   assert.equal((await action("/stop")).code, 200);
 });
+test("accept Twilio stream URL forms only for the expected endpoint", () => {
+  const url = "https://example.org/media/test";
+  for (const scheme of ["https:", "wss:"]) {
+    for (const tail of ["", "/"]) {
+      const sig = twilio.getExpectedTwilioSignature(
+        "secret",
+        url.replace("https:", scheme) + tail,
+        {},
+      );
+      assert.ok(signed("secret", url, sig));
+      assert.ok(!signed("secret", url + "2", sig));
+    }
+  }
+});

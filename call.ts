@@ -54,7 +54,12 @@ export class Calls {
     )
       return;
     this.sid = undefined;
-    void this.stop(status);
+    const noAudio = status === "completed" && this.status === "Dialing";
+    void this.stop(
+      noAudio
+        ? "Call ended: audio never connected. Check Twilio stream diagnostics."
+        : status,
+    );
   }
   async stop(message = "Ended") {
     if (!this.path || this.status === "Stopping") return;

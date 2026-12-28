@@ -36,7 +36,10 @@ const calls = new Calls(
     });
     if (ids[0]?.phoneNumber !== to || calls.path !== path) throw Error();
     const xml = new twilio.twiml.VoiceResponse();
-    xml.connect().stream({ url: url.replace("https:", "wss:") + path });
+    xml.connect().stream({
+      url: url.replace("https:", "wss:") + path,
+      statusCallback: url + "/status" + path,
+    });
     xml.hangup();
     const call = await client.calls.create({
       from,
@@ -103,6 +106,12 @@ const media = createServer((req, res) => {
       )
     )
       return res.writeHead(403).end();
+    if (fields.StreamEvent === "stream-error" && fields.CallSid === calls.sid) {
+      console.warn(
+        "Twilio reported a stream error",
+        fields.StreamError?.match(/\b[1-5]\d\d\b/)?.[0] ?? "unknown",
+      );
+    }
     calls.completed(path, fields.CallSid, fields.CallStatus);
     res.writeHead(204).end();
   });
@@ -115,10 +124,15 @@ media.on("upgrade", (req, socket, head) => {
     path !== calls.path ||
     !signed(token, url + path, String(req.headers["x-twilio-signature"] || ""))
   ) {
-    socket.destroy();
+    console.warn(
+      "Media upgrade rejected:",
+      path !== calls.path ? "inactive path" : "signature mismatch",
+    );
+    socket.end("HTTP/1.1 403 Forbidden\r\nConnection: close\r\n\r\n");
     return;
   }
   sockets.handleUpgrade(req, socket, head, (phone) => {
+    console.info("Media WebSocket accepted");
     connect(
       phone,
       calls,

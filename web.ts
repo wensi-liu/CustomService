@@ -2,8 +2,11 @@ import twilio from "twilio";
 import { Calls, model, seconds } from "./call.ts";
 
 export function signed(token: string, url: string, signature: string) {
-  return (
-    !!token && !!signature && twilio.validateRequest(token, signature, url, {})
+  if (!token || !signature) return false;
+  // Match only the configured public host and this attempt's random path.
+  const socketUrl = url.replace(/^https:/, "wss:");
+  return [url, url + "/", socketUrl, socketUrl + "/"].some((candidate) =>
+    twilio.validateRequest(token, signature, candidate, {}),
   );
 }
 export async function control(
