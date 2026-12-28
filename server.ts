@@ -1,0 +1,133 @@
+import { createServer } from "node:http";
+import { readFileSync } from "node:fs";
+import { randomBytes } from "node:crypto";
+import twilio from "twilio";
+import { WebSocket, WebSocketServer } from "ws";
+import { Calls, model, seconds } from "./call.ts";
+import { connect } from "./stream.ts";
+import { control, signed } from "./web.ts";
+
+const {
+  TWILIO_ACCOUNT_SID: account,
+  TWILIO_AUTH_TOKEN: token = "",
+  TWILIO_FROM: from = "",
+  OWNER_PHONE: to = "",
+  OPENAI_API_KEY: api,
+  PUBLIC_URL: url = "",
+} = process.env;
+const enabled = !!(
+  account &&
+  token &&
+  api &&
+  /^https:\/\/[a-z0-9.-]+$/.test(url) &&
+  /^\+1\d{10}$/.test(to) &&
+  /^\+1\d{10}$/.test(from) &&
+  from !== to
+);
+const client = enabled ? twilio(account, token, { timeout: 15000 }) : undefined;
+const key = randomBytes(24).toString("hex");
+const calls = new Calls(
+  key,
+  async (path) => {
+    if (!client) throw Error();
+    const ids = await client.outgoingCallerIds.list({
+      phoneNumber: to,
+      limit: 1,
+    });
+    if (ids[0]?.phoneNumber !== to || calls.path !== path) throw Error();
+    const xml = new twilio.twiml.VoiceResponse();
+    xml.connect().stream({ url: url.replace("https:", "wss:") + path });
+    xml.hangup();
+    const call = await client.calls.create({
+      from,
+      to,
+      twiml: xml.toString(),
+      statusCallback: url + "/status" + path,
+      timeLimit: seconds,
+      timeout: 25,
+    });
+    return call.sid;
+  },
+  async (sid) => {
+    await client!.calls(sid).update({ status: "completed" });
+  },
+);
+
+const html = readFileSync(new URL("./index.html", import.meta.url));
+createServer(async (req, res) => {
+  res.setHeader("Cache-Control", "no-store");
+  res.setHeader(
+    "Content-Security-Policy",
+    "default-src 'self'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; frame-ancestors 'none'",
+  );
+  if (req.headers.host !== "127.0.0.1:3210") return res.writeHead(403).end();
+  if (req.method === "GET" && req.url === "/")
+    return res
+      .writeHead(200, { "Content-Type": "text/html; charset=utf-8" })
+      .end(html);
+  if (req.method !== "POST") return res.writeHead(405).end();
+  const result = await control(
+    calls,
+    enabled ? to : "",
+    req.url!,
+    String(req.headers["x-owner"] || ""),
+  );
+  res
+    .writeHead(result.code, { "Content-Type": "application/json" })
+    .end(JSON.stringify(result));
+}).listen(3210, "127.0.0.1", () => {
+  console.log(
+    "Open http://127.0.0.1:3210/ and enter this temporary owner key:",
+    key,
+  );
+  if (!enabled) console.log("Paid calls disabled. See README.md for setup.");
+});
+
+const media = createServer((req, res) => {
+  const path = calls.path;
+  if (!path || req.method !== "POST" || req.url !== "/status" + path)
+    return res.writeHead(404).end();
+  let body = "";
+  req.on("data", (chunk) => {
+    body += chunk;
+    if (body.length > 16384) req.destroy();
+  });
+  req.on("end", () => {
+    const fields = Object.fromEntries(new URLSearchParams(body));
+    if (
+      !twilio.validateRequest(
+        token,
+        String(req.headers["x-twilio-signature"] || ""),
+        url + req.url,
+        fields,
+      )
+    )
+      return res.writeHead(403).end();
+    calls.completed(path, fields.CallSid, fields.CallStatus);
+    res.writeHead(204).end();
+  });
+});
+const sockets = new WebSocketServer({ noServer: true, maxPayload: 65536 });
+media.on("upgrade", (req, socket, head) => {
+  const path = req.url!;
+  if (
+    !enabled ||
+    path !== calls.path ||
+    !signed(token, url + path, String(req.headers["x-twilio-signature"] || ""))
+  ) {
+    socket.destroy();
+    return;
+  }
+  sockets.handleUpgrade(req, socket, head, (phone) => {
+    connect(
+      phone,
+      calls,
+      path,
+      () =>
+        new WebSocket("wss://api.openai.com/v1/realtime?model=" + model, {
+          headers: { Authorization: "Bearer " + api },
+        }),
+    );
+  });
+});
+if (enabled) media.listen(3211, "127.0.0.1");

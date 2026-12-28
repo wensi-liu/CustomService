@@ -1,0 +1,189 @@
+<!doctype html>
+<html lang="en">
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>Call desk · Test line</title>
+  <style>
+    * {
+      box-sizing: border-box;
+    }
+    body {
+      margin: 0;
+      background: #eef2ef;
+      color: #173a34;
+      font: 16px/1.55 system-ui;
+    }
+    main {
+      max-width: 640px;
+      margin: 9vh auto;
+      padding: 22px;
+    }
+    article {
+      background: white;
+      border: 1px solid #d4dfda;
+      border-radius: 24px;
+      padding: clamp(20px, 5vw, 38px);
+      box-shadow: 0 12px 42px #143a3010;
+    }
+    h1 {
+      font-size: 36px;
+      line-height: 1.15;
+      letter-spacing: -1.4px;
+      margin: 20px 0;
+    }
+    header,
+    b {
+      font: bold 13px monospace;
+      letter-spacing: 1px;
+    }
+    header {
+      margin: 0 0 18px 8px;
+    }
+    button,
+    input {
+      font: inherit;
+      border-radius: 10px;
+      padding: 12px 16px;
+      margin: 6px 0;
+    }
+    input {
+      border: 1px solid #899e98;
+      width: 100%;
+    }
+    button {
+      background: #135f51;
+      color: white;
+      border: none;
+      cursor: pointer;
+      font-weight: 600;
+    }
+    button:disabled {
+      opacity: 0.4;
+      cursor: default;
+    }
+    #stop {
+      background: #993d32;
+    }
+    #simulate {
+      background: #dff2ec;
+      color: #135f51;
+    }
+    aside {
+      background: #f3f6f4;
+      padding: 20px;
+      border-radius: 14px;
+    }
+    time {
+      float: right;
+      font-variant-numeric: tabular-nums;
+    }
+    small {
+      display: block;
+      margin-top: 16px;
+    }
+    #error {
+      color: #993d32;
+    }
+  </style>
+  <main>
+    <header>CALL DESK &nbsp; / &nbsp; PERSONAL TEST LINE</header>
+    <article>
+      <form id="login">
+        <h1>Open your call desk</h1>
+        <label
+          >Temporary owner key<input
+            type="password"
+            id="key"
+            required
+            autocomplete="off"
+        /></label>
+        <small>Copy the key printed by the local server when it started.</small>
+        <button id="unlock">Unlock</button>
+      </form>
+      <section hidden id="desk">
+        <b>TEST ONLY · SYNTHETIC DATA</b>
+        <h1>Hospital billing rehearsal</h1>
+        <p>
+          Play the billing representative. Explain a fictional $35 increase,
+          interrupt the assistant and give it a reference number.
+        </p>
+        <aside aria-live="polite">
+          <time id="timer"></time><strong id="status"></strong>
+          <div id="script"></div>
+        </aside>
+        <p id="quote"></p>
+        <button id="simulate">Simulate for free</button>
+        <button disabled id="dial">Call my phone</button>
+        <button disabled id="stop">End call</button>
+        <small
+          >Simulation is a scripted preview. Paid tests use live audio. Use
+          fictional details only.</small
+        >
+      </section>
+      <div role="alert" id="error"></div>
+    </article>
+  </main>
+  <script>
+    const el = (id) => document.getElementById(id);
+    let key = "",
+      busy = false;
+    const lines = [
+      "Dialing the test line…",
+      "Assistant · I’m an AI assistant. Can you explain this $35 increase?",
+      "Billing · The insurer reversed a credit. Your reference is H123.",
+      "Assistant · Can you send a written explanation to the address on file?",
+    ];
+    async function update(path) {
+      if (busy && path === "/status") return;
+      busy = true;
+      try {
+        const r = await fetch(path, {
+          method: "POST",
+          headers: { "X-Owner": key },
+        });
+        if (r.status === 401) throw Error("Check the temporary owner key.");
+        const s = await r.json();
+        if (!s.status) throw Error("Request rejected. Refresh and try again.");
+        el("error").textContent = "";
+        el("login").hidden = true;
+        el("desk").hidden = false;
+        el("status").textContent = s.status;
+        const elapsed = Math.floor((Date.now() - s.started) / 1000);
+        el("timer").textContent = s.active ? elapsed + "s" : "";
+        el("script").textContent =
+          s.status === "Simulating"
+            ? lines[Math.min(3, Math.max(0, Math.floor(elapsed / 4)))]
+            : "";
+        el("quote").textContent = s.to
+          ? s.to +
+            " · " +
+            s.model +
+            " · 5 min limit · estimated $0.17 for 5 min plus context and fees"
+          : "Paid calls disabled. See setup in README.md.";
+        el("simulate").disabled = s.active;
+        el("dial").disabled = s.active || !s.to;
+        el("stop").disabled = !s.active;
+      } catch (e) {
+        el("error").textContent = e.message;
+      } finally {
+        busy = false;
+      }
+    }
+    el("login").onsubmit = async (e) => {
+      e.preventDefault();
+      key = el("key").value.trim();
+      el("key").value = "";
+      await update("/status");
+      if (el("login").hidden) setInterval(() => update("/status"), 1000);
+    };
+    el("simulate").onclick = () => update("/simulate");
+    el("stop").onclick = () => update("/stop");
+    el("dial").onclick = () => {
+      if (confirm("Start a paid test? " + el("quote").textContent)) {
+        el("dial").disabled = true;
+        el("stop").disabled = false;
+        update("/confirm-test");
+      }
+    };
+  </script>
+</html>

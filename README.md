@@ -1,2 +1,26 @@
-# CustomService
-# CustomService
+# Customer service call desk
+
+First milestone · Local simulation and a paid, synthetic voice rehearsal to your own verified US phone. No hospital calls, real records, saved conversations, or offer handling yet. See the [requirements](PRD.md) and [implementation plan](PLAN.md).
+
+## Try it free on your Mac
+
+Use Node.js 24. If this checkout already contains the local runtime, run `export PATH="$PWD/.runtime/bin:$PATH"` in the terminal first.
+
+1. Run `npm ci --ignore-scripts` on a fresh checkout, then `npm start`.
+2. Visit http://127.0.0.1:3210/ and paste the temporary key printed in that terminal. Restarting the server rotates the key.
+3. Choose **Simulate for free** to see a timed sample exchange. End call stops the preview. It uses neither a microphone nor paid services.
+
+## Test real audio on your own phone
+
+Use synthetic answers only. This test streams audio to Twilio and OpenAI. Keep the Mac awake. The app does not save audio or transcripts in this milestone.
+
+1. Obtain a US Twilio voice number and add your personal phone to the same account’s [Verified Caller IDs](https://www.twilio.com/docs/voice/api/outgoing-caller-ids). Use two different numbers. Ensure your OpenAI API project has billing and access to `gpt-realtime-mini`.
+2. Forward **only** http://127.0.0.1:3211 through an HTTPS tunnel supporting WebSocket upgrades. For example, with ngrok installed and configured, run `ngrok http http://127.0.0.1:3211`. Keep port 3210 private. Set PUBLIC_URL to the public HTTPS origin without a trailing slash or path. No Twilio console webhook configuration is needed.
+3. Copy .env.example to .env, run `chmod 600 .env` and fill it in locally. TWILIO_FROM is the Twilio number and OWNER_PHONE is your verified personal number, both in +1XXXXXXXXXX format. Never commit or share this file.
+4. Restart with `npm start`, unlock, check the number and estimate and confirm **Call my phone**. The server checks the number against Twilio before dialing. The test has a five-minute maximum, including setup on the local timer. Provider charges apply.
+5. Answer as a fictional billing representative. Listen for the AI introduction, interrupt it, and give a made-up reference. Check that playback stops and the assistant responds. Click **End call** and verify hangup on your phone and in Twilio. If voicemail answers, end the test immediately. The test cannot detect voicemail yet.
+6. Record the result and any delays manually. If the call fails, check credentials, the verified destination, tunnel forwarding and Twilio call status. Restart after changing the tunnel origin. Stop the tunnel after testing.
+
+## Offline tests
+
+With port 3210 free, run `npm run check` and `npm test`. Browser tests use installed Google Chrome on macOS, or `npx playwright install chromium` on Linux. The test server receives no provider credentials. Local WebSocket doubles exercise the audio path.
