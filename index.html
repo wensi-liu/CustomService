@@ -14,8 +14,8 @@
       font: 16px/1.55 system-ui;
     }
     main {
-      max-width: 640px;
-      margin: 9vh auto;
+      max-width: 880px;
+      margin: 4vh auto;
       padding: 22px;
     }
     article {
@@ -84,6 +84,99 @@
     #error {
       color: #993d32;
     }
+
+    [hidden] {
+      display: none !important;
+    }
+    select,
+    textarea {
+      border: 1px solid #899e98;
+      border-radius: 10px;
+      font: inherit;
+      padding: 10px;
+      width: 100%;
+      color: inherit;
+      background: white;
+    }
+    textarea {
+      resize: vertical;
+    }
+    .row {
+      display: flex;
+      align-items: center;
+      gap: 10px;
+      flex-wrap: wrap;
+    }
+    .row input:not([type="checkbox"]),
+    .row select {
+      flex: 1;
+      min-width: 140px;
+    }
+    input[type="checkbox"] {
+      width: auto;
+      accent-color: #135f51;
+    }
+    h2 {
+      font-size: 21px;
+      margin: 0 0 10px;
+    }
+    .muted,
+    small {
+      color: #526964;
+      font-size: 14px;
+    }
+    .light {
+      color: #135f51;
+      background: #e7f2ee;
+    }
+    #delete,
+    #withdraw {
+      background: #fff1eb;
+      color: #993d32;
+    }
+    #brief,
+    .text {
+      white-space: pre-wrap;
+      overflow-wrap: anywhere;
+    }
+    details {
+      border-top: 1px solid #d4dfda;
+      padding: 16px 0;
+    }
+    summary {
+      cursor: pointer;
+      font-weight: 600;
+    }
+    .turn {
+      margin: 10px 0;
+      padding: 12px;
+      border-radius: 12px;
+      background: #f3f6f4;
+    }
+    .turn.billing {
+      background: #e3f3ef;
+      margin-left: 8%;
+    }
+    .turn span {
+      display: block;
+      color: #49645e;
+      font-size: 13px;
+    }
+    #error {
+      position: sticky;
+      bottom: 0;
+      background: white;
+    }
+    .panel {
+      margin-top: 24px;
+      border-top: 1px solid #d4dfda;
+      padding-top: 22px;
+    }
+    #brief {
+      max-height: 220px;
+      overflow: auto;
+      font-size: 14px;
+    }
   </style>
   <main>
     <header>CALL DESK &nbsp; / &nbsp; PERSONAL TEST LINE</header>
@@ -102,23 +195,85 @@
       </form>
       <section hidden id="desk">
         <b>TEST ONLY · SYNTHETIC DATA</b>
-        <h1>Hospital billing rehearsal</h1>
-        <p>
-          Play the billing representative. Explain a fictional $35 increase,
-          interrupt the assistant and give it a reference number.
-        </p>
-        <aside aria-live="polite">
-          <time id="timer"></time><strong id="status"></strong>
-          <div id="script"></div>
-        </aside>
-        <p id="quote"></p>
-        <button id="simulate">Simulate for free</button>
-        <button disabled id="dial">Call my phone</button>
-        <button disabled id="stop">End call</button>
-        <small
-          >Simulation is a scripted preview. Paid tests use live audio. Use
-          fictional details only.</small
-        >
+        <h1>Call desk</h1>
+        <div class="row">
+          <select aria-label="Current case" id="cases"></select
+          ><button class="light" id="new">New case</button>
+        </div>
+        <div class="row" id="newPanel" hidden>
+          <input
+            id="newName"
+            maxlength="80"
+            placeholder="Case name"
+            aria-label="Case name"
+          /><button id="create">Create case</button>
+        </div>
+        <div class="panel">
+          <h2>Phone memory</h2>
+          <p class="muted">
+            Review the notes and previous billing replies below. This is the
+            context sent on your next phone test. Simulations stay separate.
+          </p>
+          <aside id="brief"></aside>
+          <p>
+            <label
+              >Corrections &amp; next steps<textarea
+                id="note"
+                maxlength="1200"
+                placeholder="What should the assistant follow up on?"
+              ></textarea>
+            </label>
+            <button id="save" class="light">Save notes</button>
+          </p>
+        </div>
+        <div class="panel">
+          <h2>Test the assistant</h2>
+          <p>
+            Play the billing representative. Explain a fictional $35 increase,
+            interrupt the assistant and give it a reference number.
+          </p>
+          <aside aria-live="polite">
+            <time id="timer"></time><strong id="status"></strong>
+            <div id="script"></div>
+          </aside>
+          <p id="quote"></p>
+          <label class="row"
+            ><input type="checkbox" id="consent" />I consent to saving a text
+            transcript of my phone test.</label
+          >
+          <small
+            >Use only your own phone. No audio files are stored. Input
+            transcription costs extra.</small
+          >
+          <button id="simulate">Simulate for free</button>
+          <button disabled id="dial">Call my phone</button>
+          <button disabled id="stop">End call</button>
+          <small
+            >Simulation is a scripted preview. Paid tests use live audio. Use
+            fictional details only.</small
+          >
+          <button id="withdraw" hidden>Stop transcription and end call</button>
+        </div>
+        <div class="panel">
+          <h2>Conversation history</h2>
+          <div class="row">
+            <input
+              id="search"
+              type="search"
+              placeholder="Search or ask a question ending in ?"
+              aria-label="Search transcripts"
+            /><label><input type="checkbox" id="all" /> All cases</label>
+          </div>
+          <div id="matches"></div>
+          <p id="total" class="muted"></p>
+          <div id="history"></div>
+          <small
+            >Machine transcripts may contain errors. Summaries quote selected
+            billing replies. Estimates exclude transcription, tool charges, and
+            taxes. Cached input is priced at the uncached rate here.</small
+          >
+          <button id="delete" class="light">Delete selected case</button>
+        </div>
       </section>
       <div role="alert" id="error"></div>
     </article>
@@ -127,32 +282,302 @@
     const el = (id) => document.getElementById(id);
     let key = "",
       busy = false;
-    const lines = [
-      "Dialing the test line…",
-      "Assistant · I’m an AI assistant. Can you explain this $35 increase?",
-      "Billing · The insurer reversed a credit. Your reference is H123.",
-      "Assistant · Can you send a written explanation to the address on file?",
-    ];
+    let list = [],
+      active = false,
+      selected = "",
+      loaded = false;
+    const current = () => list.find((c) => c.id === selected);
+    function node(tag, text, cls = "") {
+      const x = document.createElement(tag);
+      x.textContent = text;
+      x.className = cls;
+      return x;
+    }
+    async function api(path, body = {}) {
+      const r = await fetch(path, {
+        method: "POST",
+        headers: { "X-Owner": key },
+        body: JSON.stringify(body),
+      });
+      if (r.status === 401) throw Error("Check the temporary owner key.");
+      const result = await r.json();
+      if (!r.ok && !result.status)
+        throw Error(
+          "Unable to complete that action. Refresh to check the latest case.",
+        );
+      return result;
+    }
+    function render() {
+      const target = el("history"),
+        q = el("search").value.trim().toLowerCase();
+      const expanded = new Set(
+        [...target.querySelectorAll("details[open]")].map((x) => x.id),
+      );
+      target.replaceChildren();
+      const matches = el("matches");
+      matches.replaceChildren();
+      const question = q.endsWith("?");
+      const terms = question
+        ? [
+            ...new Set(
+              (q.match(/[a-z0-9]+/g) || []).filter(
+                (w) =>
+                  w.length >= 3 &&
+                  !/^(what|when|how|where|was|the|did|who|and|that|they|said|our|about|with|for|have|number|which|were|does|are|you|this|can|tell)$/.test(
+                    w,
+                  ),
+              ),
+            ),
+          ]
+        : [q];
+      const score = (t) =>
+        terms.reduce((n, w) => n + Number(t.text.toLowerCase().includes(w)), 0);
+      const hits = [];
+      const entries = (el("all").checked ? list : [current()])
+        .flatMap((c) => c.calls.map((call) => ({ call, c })))
+        .sort((a, b) => b.call.started - a.call.started);
+      let sum = 0,
+        count = 0;
+      for (const { call: x, c } of entries) {
+        if (q && !x.turns.some(score)) continue;
+        const u = x.usage,
+          sim = x.mode === "simulation";
+        const duration = Math.ceil(
+          ((x.ended || Date.now()) - (x.connected || x.started)) / 1000,
+        );
+        const voice = x.estimate.twilio ?? 0,
+          ai = x.estimate.openai ?? 0;
+        sum += voice + ai;
+        count++;
+        const d = node("details", "");
+        d.id = "call-" + x.id;
+        d.open = expanded.has(d.id) || !!q;
+        d.append(
+          node(
+            "summary",
+            c.name +
+              " · " +
+              (sim ? "Simulation" : "Phone") +
+              " · " +
+              new Date(x.started).toLocaleString() +
+              " · " +
+              x.status,
+          ),
+        );
+        d.append(
+          node(
+            "p",
+            x.id.slice(0, 8) +
+              " · " +
+              duration +
+              "s · " +
+              (sim
+                ? "Free"
+                : "Twilio " +
+                  (voice ? "~$" + voice.toFixed(4) : "unknown") +
+                  " · OpenAI " +
+                  (u.responses ? "~$" + ai.toFixed(4) : "unknown") +
+                  " · " +
+                  u.input +
+                  " input / " +
+                  u.output +
+                  " output tokens"),
+            "muted",
+          ),
+        );
+        if (x.gaps.length) d.append(node("p", x.gaps.join(" · "), "muted"));
+        d.append(node("b", "SUMMARY"));
+        if (!x.summary)
+          d.append(node("p", "No completed billing reply summarized."));
+        for (const line of x.summary.split("\n").filter(Boolean)) {
+          const a = node("a", line, "text");
+          a.href = "#" + d.id + "-" + line.match(/^#(\d+)/)?.[1];
+          d.append(a, node("br", ""));
+        }
+        x.turns.forEach((t, i) => {
+          const block = node(
+            "div",
+            "",
+            t.speaker === "Billing" ? "turn billing" : "turn",
+          );
+          block.id = d.id + "-" + (i + 1);
+          if (question && score(t))
+            hits.push({
+              id: block.id,
+              score: score(t),
+              speaker: t.speaker,
+              text:
+                c.name +
+                " · " +
+                (sim ? "Simulation" : "Phone") +
+                " · " +
+                x.id.slice(0, 8) +
+                " #" +
+                (i + 1) +
+                " · " +
+                t.speaker +
+                " — " +
+                t.text,
+            });
+          block.append(
+            node(
+              "span",
+              "#" +
+                (i + 1) +
+                " · " +
+                t.speaker +
+                " · " +
+                new Date(t.at).toLocaleTimeString(),
+            ),
+            node("div", t.text, "text"),
+          );
+          if (q && t.text.toLowerCase().includes(q))
+            block.style.border = "2px solid #ae7917";
+          d.append(block);
+        });
+        const download = node("button", "Export transcript", "light");
+        download.onclick = () => {
+          if (
+            !confirm(
+              "Export an unencrypted copy of this transcript to Downloads?",
+            )
+          )
+            return;
+          const a = document.createElement("a");
+          a.href = URL.createObjectURL(
+            new Blob(
+              [
+                JSON.stringify(
+                  { started: x.started, gaps: x.gaps, turns: x.turns },
+                  null,
+                  2,
+                ),
+              ],
+              { type: "application/json" },
+            ),
+          );
+          a.download = x.id + ".json";
+          a.click();
+          setTimeout(() => URL.revokeObjectURL(a.href), 1000);
+        };
+        d.append(download);
+        target.append(d);
+      }
+      if (question) {
+        matches.append(
+          node(
+            "small",
+            hits.length
+              ? "Closest transcript excerpts · matched locally by keyword"
+              : "No matching evidence. Try a specific phrase.",
+          ),
+        );
+        for (const hit of hits
+          .sort(
+            (a, b) =>
+              b.score - a.score ||
+              Number(b.speaker === "Billing") - Number(a.speaker === "Billing"),
+          )
+          .slice(0, 3)) {
+          const a = node("a", hit.text, "text");
+          a.href = "#" + hit.id;
+          matches.append(node("br", ""), a);
+        }
+      }
+      el("total").textContent = count
+        ? count + " attempts · estimated known costs $" + sum.toFixed(4)
+        : "No matching calls yet.";
+    }
+    function choose(id) {
+      if (id !== selected) {
+        el("all").checked = false;
+        el("search").value = "";
+      }
+      selected = id;
+      el("cases").value = id;
+      el("brief").textContent = current().context || "No phone history yet.";
+      el("note").value = current().note;
+      el("delete").disabled = active;
+      el("consent").checked = false;
+      render();
+    }
+    async function refresh(id = selected) {
+      list = (await api("/history")).cases;
+      if (!list.length) {
+        await api("/create", { name: "Hospital rehearsal" });
+        list = (await api("/history")).cases;
+      }
+      el("cases").replaceChildren(...list.map((c) => new Option(c.name, c.id)));
+      choose(list.some((c) => c.id === id) ? id : list[0].id);
+      loaded = true;
+    }
+    function action(fn) {
+      return async () => {
+        try {
+          await fn();
+        } catch (e) {
+          el("error").textContent = e.message;
+        }
+      };
+    }
+    el("cases").onchange = () => choose(el("cases").value);
+    el("new").onclick = () => {
+      el("newPanel").hidden = !el("newPanel").hidden;
+    };
+    el("create").onclick = action(async () => {
+      const r = await api("/create", { name: el("newName").value });
+      el("newPanel").hidden = true;
+      el("newName").value = "";
+      await refresh(r.id);
+    });
+    el("save").onclick = action(async () => {
+      await api("/note", { id: selected, note: el("note").value });
+      await refresh();
+    });
+    el("delete").onclick = action(async () => {
+      if (
+        confirm(
+          "Delete " + current().name + " and its entire encrypted history?",
+        )
+      ) {
+        await api("/delete", { id: selected });
+        await refresh();
+      }
+    });
+    el("search").oninput = render;
+    el("all").onchange = render;
+    el("withdraw").onclick = action(async () => {
+      await api("/withdraw");
+      await update("/status");
+    });
     async function update(path) {
       if (busy && path === "/status") return;
       busy = true;
       try {
-        const r = await fetch(path, {
-          method: "POST",
-          headers: { "X-Owner": key },
+        const s = await api(path, {
+          id: selected,
+          consent: el("consent").checked,
+          confirm: path === "/confirm-test",
+          context: current()?.context,
         });
-        if (r.status === 401) throw Error("Check the temporary owner key.");
-        const s = await r.json();
-        if (!s.status) throw Error("Request rejected. Refresh and try again.");
-        el("error").textContent = "";
+        if (!loaded) el("error").textContent = "";
         el("login").hidden = true;
         el("desk").hidden = false;
         el("status").textContent = s.status;
+        const changed = active !== s.active;
+        active = s.active;
         const elapsed = Math.floor((Date.now() - s.started) / 1000);
-        el("timer").textContent = s.active ? elapsed + "s" : "";
+        el("timer").textContent = active ? elapsed + "s" : "";
+        if (!loaded || changed || active || path !== "/status") {
+          if (active && loaded) {
+            list = (await api("/history")).cases;
+            render();
+          } else await refresh();
+        }
+        const last = current()?.calls[0];
         el("script").textContent =
           s.status === "Simulating"
-            ? lines[Math.min(3, Math.max(0, Math.floor(elapsed / 4)))]
+            ? last?.turns.at(-1)?.text || "Dialing the test line…"
             : "";
         el("quote").textContent = s.to
           ? s.to +
@@ -160,9 +585,20 @@
             s.model +
             " · 5 min limit · estimated $0.17 for 5 min plus context and fees"
           : "Paid calls disabled. See setup in README.md.";
-        el("simulate").disabled = s.active;
-        el("dial").disabled = s.active || !s.to;
-        el("stop").disabled = !s.active;
+        for (const id of [
+          "simulate",
+          "new",
+          "create",
+          "cases",
+          "save",
+          "consent",
+          "note",
+          "delete",
+        ])
+          el(id).disabled = active;
+        el("dial").disabled = active || !s.to;
+        el("stop").disabled = !active;
+        el("withdraw").hidden = !active || s.status === "Simulating";
       } catch (e) {
         el("error").textContent = e.message;
       } finally {
@@ -179,7 +615,20 @@
     el("simulate").onclick = () => update("/simulate");
     el("stop").onclick = () => update("/stop");
     el("dial").onclick = () => {
-      if (confirm("Start a paid test? " + el("quote").textContent)) {
+      if (el("note").value !== current().note) {
+        alert("Save your notes before calling.");
+        return;
+      }
+      if (
+        confirm(
+          "Start a paid test using the displayed memory for " +
+            current().name +
+            "? " +
+            el("quote").textContent +
+            " · Transcript " +
+            (el("consent").checked ? "on" : "off"),
+        )
+      ) {
         el("dial").disabled = true;
         el("stop").disabled = false;
         update("/confirm-test");

@@ -1,6 +1,6 @@
 # Customer service call desk
 
-First milestone · Local simulation and a paid, synthetic voice rehearsal to your own verified US phone. No hospital calls, real records, saved conversations, or offer handling yet. See the [requirements](PRD.md) and [implementation plan](PLAN.md).
+Local simulation and paid synthetic voice rehearsals to your own verified US phone. Use only fictional details. No hospital calls, real records or offer handling yet. See the [requirements](PRD.md) and [implementation plan](PLAN.md).
 
 ## Try it free on your Mac
 
@@ -12,7 +12,7 @@ Use Node.js 24. If this checkout already contains the local runtime, run `export
 
 ## Test real audio on your own phone
 
-Use synthetic answers only. This test streams audio to Twilio and OpenAI. Keep the Mac awake. The app does not save audio or transcripts in this milestone.
+Use synthetic answers only. This test streams audio to Twilio and OpenAI. Keep the Mac awake. No audio files are saved. Phone transcripts require explicit opt-in for each attempt.
 
 1. Obtain a US Twilio voice number and add your personal phone to the same account’s [Verified Caller IDs](https://www.twilio.com/docs/voice/api/outgoing-caller-ids). Use two different numbers. Ensure your OpenAI API project has billing and access to `gpt-realtime-mini`.
 2. Forward **only** http://127.0.0.1:3211 through an HTTPS tunnel supporting WebSocket upgrades. For example, with ngrok installed and configured, run `ngrok http http://127.0.0.1:3211`. Keep port 3210 private. Set PUBLIC_URL to the public HTTPS origin without a trailing slash or path. No Twilio console webhook configuration is needed.
@@ -23,4 +23,20 @@ Use synthetic answers only. This test streams audio to Twilio and OpenAI. Keep t
 
 ## Offline tests
 
-With port 3210 free, run `npm run check` and `npm test`. Browser tests use installed Google Chrome on macOS, or `npx playwright install chromium` on Linux. The test server receives no provider credentials. Local WebSocket doubles exercise the audio path.
+With port 43210 free, run `npm run check` and `npm test`. Browser tests use installed Google Chrome on macOS, or `npx playwright install chromium` on Linux. The test server receives no provider credentials. Local WebSocket doubles exercise the audio path.
+
+
+## Rehearse a follow-up
+
+1. Pick or create a case. Select **Simulate for free**. Wait until you see reference H123, then end the simulation. Expand the attempt in Conversation history. Simulate again in the same case to see the scripted follow-up. Simulation text is saved locally and excluded from phone context.
+2. For a paid trial, review Phone memory and save any corrections. Opt in to transcription before confirming each call if you want the new conversation remembered. Use only your own voice and synthetic data. End the call to stop transcription. Without consent the app stores status and usage only. Prior approved context is still sent to the model on a confirmed follow-up.
+3. Give a fictional reference and follow-up date. Allow the reply to finish. Review the summary and start a second test in that case to check recall. Select another case to check isolation. Text is machine-transcribed. Interrupted or unconfirmed assistant turns are omitted and gaps marked. The latest speech may be lost on an abrupt disconnect.
+4. Search exact phrases or type a question ending in a question mark to find matching turns by keyword locally. Summary links point to the original turns. Export creates a plaintext copy outside app storage. Delete that copy separately.
+
+## Local history and estimates
+
+On macOS the key is stored in the login Keychain under `CustomService.test-history.v1`. Keep it to retain access across restarts. AES-256-GCM encrypted case snapshots, per-attempt status, transcripts, summaries and context live in `~/Library/Application Support/CustomService/rehearsal/cases/`. Random filenames and folder IDs reveal file counts, sizes and modification times. The case snapshot is authoritative for recovery. No provider-side deletion is implied by local deletion.
+
+Summaries select billing replies locally. Context combines owner notes, earlier references and recent excerpts within 4,000 characters. Review it before dialing and put critical older details in notes. Only the approved context goes into a follow-up session. Redaction is heuristic and may miss private information or mask long reference numbers. Do not use real identifiers.
+
+Estimates combine completed Realtime response usage and connected stream duration rounded to started minutes. The pilot assumes $0.0184 per minute and Mini audio input/output at $10/$20 per million tokens, text at $0.60/$2.40. Estimates exclude transcription, taxes and discounts. Incomplete responses can be missing. Provider invoices remain authoritative.

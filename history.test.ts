@@ -1,0 +1,208 @@
+import test from "node:test";
+import assert from "node:assert/strict";
+import { mkdtempSync, rmSync, readFileSync, readdirSync } from "node:fs";
+import { join } from "node:path";
+import { tmpdir } from "node:os";
+import { randomBytes } from "node:crypto";
+import { History, redact } from "./history.ts";
+import { bridge } from "./call.ts";
+
+function fixture(t: test.TestContext) {
+  const root = mkdtempSync(join(tmpdir(), "desk-"));
+  t.after(() => rmSync(root, { recursive: true, force: true }));
+  const key = randomBytes(32);
+  const db = new History(root, key);
+  return { root, key, db };
+}
+test("encrypted checkpoints recover interrupted calls and keep each case isolated", (t) => {
+  const { root, key, db } = fixture(t);
+  const a = db.create("Test one"),
+    b = db.create("Test two");
+  const log = db.begin(a.id, "phone", true);
+  log.turn("u", "Billing", "Reference H123. Review in ten days.");
+  log.turn("u", "Billing", "Reference H123. Review in ten days.");
+  assert.equal(db.get(b.id).context, "");
+  assert.throws(() => db.get("../"));
+  for (const file of readdirSync(root, {
+    recursive: true,
+    withFileTypes: true,
+  }))
+    if (file.isFile())
+      assert.ok(
+        !readFileSync(join(file.parentPath, file.name)).includes("H123"),
+      );
+  const restored = new History(root, key);
+  const saved = restored.get(a.id);
+  assert.equal(saved.calls[0].turns.length, 1);
+  assert.match(saved.calls[0].status, /Interrupted/);
+  assert.match(saved.context, /H123/);
+  assert.throws(() => new History(root, randomBytes(32)).get(a.id));
+  restored.remove(a.id);
+  assert.throws(() => restored.get(a.id));
+  assert.equal(restored.get(b.id).name, "Test two");
+});
+test("redact identifiers and exclude simulation from phone memory", (t) => {
+  const { db } = fixture(t),
+    a = db.create("Case");
+  assert.doesNotMatch(
+    redact(
+      "123-45-6789 one two three four five six seven eight nine test@example.com",
+    ),
+    /6789|eight|example/,
+  );
+  const log = db.begin(a.id, "simulation", true);
+  log.turn("1", "Billing", "Fake code H123");
+  log.finish("Ended");
+  assert.equal(db.get(a.id).context, "");
+});
+test("playback acknowledgement, ordered speech, withdrawal and usage deduplication", (t) => {
+  const { db } = fixture(t),
+    a = db.create("Voice");
+  const log = db.begin(a.id, "phone", true);
+  const ai: any[] = [],
+    phone: any[] = [];
+  const b = bridge(
+    "M",
+    (x) => ai.push(x),
+    (x) => phone.push(x),
+    log,
+  );
+  assert.ok(ai[0].session.audio.input.transcription);
+  b.ai({ type: "input_audio_buffer.speech_started", item_id: "u" });
+  b.ai({ type: "response.output_audio.delta", item_id: "a", delta: "AA==" });
+  b.ai({
+    type: "response.output_audio_transcript.done",
+    item_id: "a",
+    transcript: "Thank you.",
+  });
+  b.ai({ type: "response.output_audio.done", item_id: "a" });
+  b.phone(phone[1]);
+  b.ai({
+    type: "conversation.item.input_audio_transcription.completed",
+    item_id: "u",
+    transcript: "Reference H999",
+  });
+  b.ai({ type: "response.output_audio.delta", item_id: "b", delta: "AA==" });
+  b.ai({
+    type: "response.output_audio_transcript.done",
+    item_id: "b",
+    transcript: "Not played",
+  });
+  b.ai({ type: "input_audio_buffer.speech_started", item_id: "c" });
+  log.withdraw();
+  b.ai({
+    type: "conversation.item.input_audio_transcription.completed",
+    item_id: "c",
+    transcript: "Private information",
+  });
+  for (let i = 0; i < 2; i++)
+    b.ai({
+      type: "response.done",
+      response: {
+        id: "r1",
+        usage: {
+          input_tokens: 12,
+          output_tokens: 4,
+          input_token_details: { audio_tokens: 10 },
+          output_token_details: { audio_tokens: 4 },
+        },
+      },
+    });
+  log.finish("Ended");
+  const saved = db.get(a.id).calls[0];
+  assert.deepEqual(
+    saved.turns.map((x) => x.text),
+    ["Reference H999", "Thank you."],
+  );
+  assert.equal(saved.usage.input, 12);
+  assert.equal(saved.usage.output, 4);
+  assert.ok(saved.gaps.length);
+  const next = db.begin(a.id, "phone", false);
+  const config: any[] = [];
+  bridge(
+    "N",
+    (x) => config.push(x),
+    () => {},
+    next,
+  );
+  assert.match(config[0].session.instructions, /H999/);
+  assert.ok(!config[0].session.audio.input.transcription);
+});
+test("a saved correction survives restart without rewriting a turn", (t) => {
+  const { db, key, root } = fixture(t);
+  const c = db.create("Own");
+  const log = db.begin(c.id, "phone", true);
+  log.turn("a", "Billing", "Claim pending");
+  log.finish("Ended");
+  db.note(c.id, "Reference H567");
+  const current = new History(root, key).get(c.id);
+  assert.match(current.context, /H567/);
+  assert.equal(current.calls[0].turns[0].text, "Claim pending");
+});
+import { desk } from "./desk.ts";
+import { Calls } from "./call.ts";
+test("history requires owner access and rejects stale memory approval", async (t) => {
+  const { db } = fixture(t),
+    c = db.create("X");
+  const calls = new Calls(
+    "secret",
+    async () => assert.fail("unexpected dial"),
+    async () => {},
+  );
+  assert.equal((await desk(db, calls, "", "/history", "wrong", {})).code, 401);
+  db.note(c.id, "changed");
+  assert.equal(
+    (
+      await desk(db, calls, "owner", "/confirm-test", "secret", {
+        id: c.id,
+        confirm: true,
+        context: "",
+        consent: true,
+      })
+    ).code,
+    409,
+  );
+});
+test("older references survive repeated calls, with a separate simulation brief", (t) => {
+  const { db } = fixture(t),
+    c = db.create("History");
+  const sim = db.begin(c.id, "simulation", true);
+  sim.turn("a", "Billing", "Example H123");
+  sim.finish("Ended");
+  const next = db.begin(c.id, "simulation", true);
+  assert.match(next.memory, /H123/);
+  next.finish("Ended");
+  for (let i = 0; i < 8; i++) {
+    const log = db.begin(c.id, "phone", true);
+    log.turn("b", "Billing", i ? "Still pending" : "Reference H456");
+    log.finish("Ended");
+  }
+  const saved = db.get(c.id);
+  assert.match(saved.context, /H456/);
+  assert.doesNotMatch(saved.context, /H123/);
+});
+test("incomplete turns and missing consent never become memory", (t) => {
+  const { db } = fixture(t),
+    c = db.create("Private");
+  const log = db.begin(c.id, "phone", false);
+  log.turn("b", "Billing", "Never save this");
+  log.finish("Ended");
+  assert.doesNotMatch(JSON.stringify(db.get(c.id)), /Never save/);
+});
+test("phone estimate counts started minutes, text and audio and distinguishes missing usage", (t) => {
+  const { db } = fixture(t);
+  const log = db.begin(db.create("Costs").id, "phone", true);
+  log.call.connected = Date.now() - 61000;
+  log.usage("r", {
+    input_tokens: 1000,
+    output_tokens: 200,
+    input_token_details: { audio_tokens: 800 },
+    output_token_details: { audio_tokens: 100 },
+  });
+  log.finish("Ended");
+  assert.equal(log.call.estimate.twilio, 0.0368);
+  assert.equal(log.call.estimate.openai!.toFixed(5), "0.01036");
+  const empty = db.begin(log.c.id, "phone", false);
+  empty.finish("Dial failed");
+  assert.equal(empty.call.estimate.openai, null);
+});

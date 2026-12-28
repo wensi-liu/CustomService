@@ -36,6 +36,7 @@ export function connect(
           e.start.streamSid,
           (x) => openai.send(JSON.stringify(x)),
           (x) => phone.send(JSON.stringify(x)),
+          calls.journal,
         );
       });
       openai.on("message", (raw) => {

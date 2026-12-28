@@ -5,7 +5,9 @@ import twilio from "twilio";
 import { WebSocket, WebSocketServer } from "ws";
 import { Calls, model, seconds } from "./call.ts";
 import { connect, checkRealtime } from "./stream.ts";
-import { control, signed } from "./web.ts";
+import { openHistory } from "./storage.ts";
+import { desk } from "./desk.ts";
+import { signed } from "./web.ts";
 
 const {
   TWILIO_ACCOUNT_SID: account,
@@ -15,15 +17,21 @@ const {
   OPENAI_API_KEY: api,
   PUBLIC_URL: url = "",
 } = process.env;
-const enabled = !!(
-  account &&
-  token &&
-  api &&
-  /^https:\/\/[a-z0-9.-]+$/.test(url) &&
-  /^\+1\d{10}$/.test(to) &&
-  /^\+1\d{10}$/.test(from) &&
-  from !== to
-);
+const test = !!process.env.DESK_TEST_ROOT;
+const port = test ? 43210 : 3210;
+const db = openHistory();
+if (!db.list().length) db.create("Hospital rehearsal");
+const enabled =
+  !test &&
+  !!(
+    account &&
+    token &&
+    api &&
+    /^https:\/\/[a-z0-9.-]+$/.test(url) &&
+    /^\+1\d{10}$/.test(to) &&
+    /^\+1\d{10}$/.test(from) &&
+    from !== to
+  );
 const client = enabled ? twilio(account, token, { timeout: 15000 }) : undefined;
 const key = randomBytes(24).toString("hex");
 const openRealtime = () =>
@@ -68,24 +76,38 @@ createServer(async (req, res) => {
     "Content-Security-Policy",
     "default-src 'self'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; frame-ancestors 'none'",
   );
-  if (req.headers.host !== "127.0.0.1:3210") return res.writeHead(403).end();
+  if (req.headers.host !== "127.0.0.1:" + port) return res.writeHead(403).end();
   if (req.method === "GET" && req.url === "/")
     return res
       .writeHead(200, { "Content-Type": "text/html; charset=utf-8" })
       .end(html);
   if (req.method !== "POST") return res.writeHead(405).end();
-  const result = await control(
-    calls,
-    enabled ? to : "",
-    req.url!,
-    String(req.headers["x-owner"] || ""),
-  );
-  res
-    .writeHead(result.code, { "Content-Type": "application/json" })
-    .end(JSON.stringify(result));
-}).listen(3210, "127.0.0.1", () => {
+  const supplied = String(req.headers["x-owner"] || "");
+  if (key !== supplied) return res.writeHead(401).end();
+  try {
+    let raw = "";
+    req.setEncoding("utf8");
+    for await (const chunk of req) {
+      raw += chunk;
+      if (raw.length > 16384) return res.writeHead(413).end();
+    }
+    const result = await desk(
+      db,
+      calls,
+      enabled ? to : "",
+      req.url!,
+      supplied,
+      JSON.parse(raw || "{}"),
+    );
+    res
+      .writeHead(result.code, { "Content-Type": "application/json" })
+      .end(JSON.stringify(result));
+  } catch {
+    res.writeHead(400).end("{}");
+  }
+}).listen(port, "127.0.0.1", () => {
   console.log(
-    "Open http://127.0.0.1:3210/ and enter this temporary owner key:",
+    "Open http://127.0.0.1:" + port + "/ and enter this temporary owner key:",
     key,
   );
   if (!enabled) console.log("Paid calls disabled. See README.md for setup.");
