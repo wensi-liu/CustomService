@@ -12,7 +12,14 @@ export class Calls {
   status = "Ready";
   started = 0;
   closeStream?: () => void;
-  constructor(key: string, dial: Calls["dial"], hangup: Calls["hangup"]) {
+  preflight?: () => Promise<string | undefined>;
+  constructor(
+    key: string,
+    dial: Calls["dial"],
+    hangup: Calls["hangup"],
+    preflight?: Calls["preflight"],
+  ) {
+    this.preflight = preflight;
     this.key = key;
     this.dial = dial;
     this.hangup = hangup;
@@ -26,6 +33,16 @@ export class Calls {
     this.status = "Dialing";
     this.timer = setTimeout(() => void this.stop(), seconds * 1000);
     try {
+      if (this.preflight) {
+        this.status = "Checking OpenAI access";
+        const reason = await this.preflight();
+        if (this.path !== path) return 409;
+        if (reason) {
+          await this.stop(reason);
+          return 503;
+        }
+        this.status = "Dialing";
+      }
       const sid = await this.dial(path);
       if (this.path !== path) await this.hangup(sid);
       else this.sid = sid;

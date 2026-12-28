@@ -42,7 +42,9 @@ export function connect(
         try {
           const msg = JSON.parse(raw.toString());
           if (msg.type === "error" || msg.response?.status === "failed")
-            return fail();
+            return finish(
+              providerFailure(msg.error ?? msg.response?.status_details?.error),
+            );
           session?.ai(msg);
         } catch {
           fail();
@@ -51,5 +53,42 @@ export function connect(
     } catch {
       fail();
     }
+  });
+}
+
+function providerFailure(error?: { code?: string; type?: string }) {
+  if (error?.code === "credit_balance_exhausted")
+    return "OpenAI API credits exhausted. Add credits before retrying.";
+  if (error?.type === "insufficient_quota")
+    return "OpenAI quota unavailable. Check API billing and limits.";
+  return "OpenAI Realtime unavailable. Check API access and connectivity.";
+}
+
+// Verify model admission without sending audio or requesting a response.
+export function checkRealtime(
+  open: () => WebSocket,
+): Promise<string | undefined> {
+  return new Promise((resolve) => {
+    const ws = open();
+    const timeout = setTimeout(() => finish(providerFailure()), 10000);
+    let done = false;
+    function finish(reason?: string) {
+      if (done) return;
+      done = true;
+      clearTimeout(timeout);
+      resolve(reason);
+      ws.close();
+    }
+    ws.on("error", () => finish(providerFailure()));
+    ws.on("close", () => finish(providerFailure()));
+    ws.on("message", (raw) => {
+      try {
+        const e = JSON.parse(raw.toString());
+        if (e.type === "error") finish(providerFailure(e.error));
+        if (e.type === "session.created") finish();
+      } catch {
+        finish(providerFailure());
+      }
+    });
   });
 }

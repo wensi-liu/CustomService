@@ -4,7 +4,7 @@ import { randomBytes } from "node:crypto";
 import twilio from "twilio";
 import { WebSocket, WebSocketServer } from "ws";
 import { Calls, model, seconds } from "./call.ts";
-import { connect } from "./stream.ts";
+import { connect, checkRealtime } from "./stream.ts";
 import { control, signed } from "./web.ts";
 
 const {
@@ -26,6 +26,10 @@ const enabled = !!(
 );
 const client = enabled ? twilio(account, token, { timeout: 15000 }) : undefined;
 const key = randomBytes(24).toString("hex");
+const openRealtime = () =>
+  new WebSocket("wss://api.openai.com/v1/realtime?model=" + model, {
+    headers: { Authorization: "Bearer " + api },
+  });
 const calls = new Calls(
   key,
   async (path) => {
@@ -54,6 +58,7 @@ const calls = new Calls(
   async (sid) => {
     await client!.calls(sid).update({ status: "completed" });
   },
+  () => checkRealtime(openRealtime),
 );
 
 const html = readFileSync(new URL("./index.html", import.meta.url));
@@ -87,9 +92,9 @@ createServer(async (req, res) => {
 });
 
 const media = createServer((req, res) => {
-  const path = calls.path;
-  if (!path || req.method !== "POST" || req.url !== "/status" + path)
-    return res.writeHead(404).end();
+  // Stream-stop and final call callbacks can arrive after local cleanup.
+  const path = req.url?.match(/^\/status(\/media\/[a-f0-9-]{36})$/)?.[1];
+  if (!path || req.method !== "POST") return res.writeHead(404).end();
   let body = "";
   req.on("data", (chunk) => {
     body += chunk;
@@ -133,15 +138,7 @@ media.on("upgrade", (req, socket, head) => {
   }
   sockets.handleUpgrade(req, socket, head, (phone) => {
     console.info("Media WebSocket accepted");
-    connect(
-      phone,
-      calls,
-      path,
-      () =>
-        new WebSocket("wss://api.openai.com/v1/realtime?model=" + model, {
-          headers: { Authorization: "Bearer " + api },
-        }),
-    );
+    connect(phone, calls, path, openRealtime);
   });
 });
 if (enabled) media.listen(3211, "127.0.0.1");
