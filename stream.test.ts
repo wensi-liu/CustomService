@@ -56,3 +56,30 @@ test(
     assert.equal(calls.status, "Ended");
   },
 );
+import { EventEmitter } from "node:events";
+import { checkRealtime } from "./stream.ts";
+test("preflight identifies credit errors and never requests generated audio", async () => {
+  for (const exhausted of [true, false]) {
+    const socket = Object.assign(new EventEmitter(), {
+      close() {},
+      send() {
+        assert.fail("unexpected generation");
+      },
+    });
+    const result = checkRealtime(() => socket as unknown as WebSocket);
+    socket.emit(
+      "message",
+      JSON.stringify(
+        exhausted
+          ? { type: "error", error: { code: "credit_balance_exhausted" } }
+          : { type: "session.created" },
+      ),
+    );
+    assert.equal(
+      await result,
+      exhausted
+        ? "OpenAI API credits exhausted. Add credits before retrying."
+        : undefined,
+    );
+  }
+});

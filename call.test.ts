@@ -82,3 +82,31 @@ test("completed callback ends only the matching attempt without another hangup",
     clearTimeout(calls.timer);
   }
 });
+test("a completed phone leg without a stream is not a successful connection", async () => {
+  const calls = new Calls(
+    "owner",
+    async () => "CA5",
+    async () => {},
+  );
+  await calls.start("owner", { confirm: true });
+  calls.completed(calls.path!, "CA5", "completed");
+  assert.match(calls.status, /audio never connected/i);
+});
+test("exhausted credit blocks dialing and explains how to recover", async () => {
+  let count = 0;
+  const calls = new Calls(
+    "owner",
+    async () => {
+      count++;
+      return "CA1";
+    },
+    async () => {},
+    async () => "OpenAI API credits exhausted. Add credits before retrying.",
+  );
+  const code = await calls.start("owner", { confirm: true });
+  clearTimeout(calls.timer);
+  assert.equal(count, 0);
+  assert.equal(code, 503);
+  assert.match(calls.status, /credits exhausted/);
+  assert.equal(calls.path, undefined);
+});
