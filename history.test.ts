@@ -41,6 +41,29 @@ test("encrypted checkpoints recover interrupted calls and keep each case isolate
   assert.throws(() => restored.get(a.id));
   assert.equal(restored.get(b.id).name, "Test two");
 });
+test("live turns are written per attempt and recovered after a crash", (t) => {
+  const { root, key, db } = fixture(t);
+  const a = db.create("Crash");
+  const log = db.begin(a.id, "phone", true);
+  log.turn("1", "Billing", "Reference R7");
+  log.turn("2", "Billing", "Second detail");
+  log.gap("Missing audio");
+  log.navigate("On hold");
+  log.usage("r1", { input_tokens: 10, output_tokens: 5 });
+  // The whole case is not rewritten for each turn of a live call.
+  assert.equal(db.get(a.id).calls[0].turns.length, 0);
+  const restored = new History(root, key);
+  const call = restored.get(a.id).calls[0];
+  assert.deepEqual(
+    call.turns.map((x) => x.text),
+    ["Reference R7", "Second detail"],
+  );
+  assert.ok(call.gaps.includes("Missing audio"));
+  assert.deepEqual(call.navigation, ["On hold"]);
+  assert.equal(call.usage.responses, 1);
+  assert.match(call.status, /Interrupted/);
+  assert.match(restored.get(a.id).context, /Second detail/);
+});
 test("redact identifiers and exclude simulation from phone memory", (t) => {
   const { db } = fixture(t),
     a = db.create("Case");

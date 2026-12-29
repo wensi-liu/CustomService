@@ -84,7 +84,7 @@ export class Calls {
     this.status = "Connected";
     if (this.journal) {
       this.journal.call.connected = Date.now();
-      this.journal.checkpoint();
+      this.journal.checkpoint(true);
     }
     return true;
   }

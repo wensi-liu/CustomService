@@ -130,10 +130,30 @@ export class History {
     for (const c of this.list()) {
       for (const call of c.calls)
         if (!call.ended) {
+          this.recover(c, call);
           call.gaps.push("Session interrupted. Last turn may be incomplete.");
           this.save(c, call, "Interrupted");
         }
     }
+  }
+  // A live call writes only its own files, so an attempt left in progress is
+  // rebuilt from those committed files before it is marked interrupted.
+  private recover(c: Case, call: Attempt) {
+    const prefix = "calls/" + call.id + "/";
+    const load = (name: string) => {
+      try {
+        return JSON.parse(this.read(c.id, prefix + name));
+      } catch {
+        return undefined;
+      }
+    };
+    const state = load("status.json.enc");
+    if (state && typeof state === "object") Object.assign(call, state);
+    const audit = load("context.json.enc");
+    if (audit) call.audit = audit;
+    const turns = load("transcript.json.enc");
+    if (Array.isArray(turns) && turns.length > call.turns.length)
+      call.turns = turns;
   }
   private file(id: string) {
     if (!valid.test(id)) throw Error("Invalid case");
@@ -349,7 +369,44 @@ export class History {
     this.save(c, call);
     return new Journal(this, c, call, consent, snapshot);
   }
-  // The authenticated case snapshot is authoritative. Derived files are scoped to the attempt.
+  // Hot path during a call: only this attempt's own files are rewritten, so
+  // the case record is not re-encrypted for every turn, mark and usage event.
+  live(c: Case, call: Attempt) {
+    this.price(call);
+    this.attemptFiles(c, call);
+  }
+  private price(call: Attempt) {
+    call.updated = call.ended ?? Date.now();
+    const u = call.usage;
+    const elapsed = call.connected ? call.updated - call.connected : 0;
+    // Attempts saved before rates were recorded ran on the pilot Mini card.
+    const r = (call.rates ??= ratesFor((call.model ??= voice)));
+    call.estimate = {
+      twilio: call.connected
+        ? Math.max(1, Math.ceil(elapsed / 60000)) * r.minute
+        : null,
+      openai: u.responses
+        ? (r.audioIn * u.audioIn +
+            r.audioOut * u.audioOut +
+            r.textIn * (u.input - u.audioIn) +
+            r.textOut * (u.output - u.audioOut)) /
+          1e6
+        : null,
+    };
+  }
+  private attemptFiles(c: Case, call: Attempt, status?: string) {
+    const prefix = "calls/" + call.id + "/";
+    directory(join(this.file(c.id), "calls"));
+    directory(join(this.file(c.id), prefix));
+    const { turns, summary, audit, ...state } = call;
+    if (audit)
+      this.write(c.id, prefix + "context.json.enc", JSON.stringify(audit));
+    this.write(c.id, prefix + "status.json.enc", JSON.stringify(state));
+    this.write(c.id, prefix + "transcript.json.enc", JSON.stringify(turns));
+    if (status) this.write(c.id, prefix + "summary.md.enc", summary);
+  }
+  // The authenticated case snapshot is authoritative. Written at each
+  // milestone: creation, connection and exit, including failures.
   save(c: Case, call?: Attempt, status?: string) {
     if (call && status) {
       call.status = status;
@@ -357,25 +414,7 @@ export class History {
       call.summary = summarize(call);
       if (!call.navigationModel) call.followUp = summarizeReply(call.turns);
     }
-    if (call) {
-      call.updated = call.ended ?? Date.now();
-      const u = call.usage;
-      const elapsed = call.connected ? call.updated - call.connected : 0;
-      // Attempts saved before rates were recorded ran on the pilot Mini card.
-      const r = (call.rates ??= ratesFor((call.model ??= voice)));
-      call.estimate = {
-        twilio: call.connected
-          ? Math.max(1, Math.ceil(elapsed / 60000)) * r.minute
-          : null,
-        openai: u.responses
-          ? (r.audioIn * u.audioIn +
-              r.audioOut * u.audioOut +
-              r.textIn * (u.input - u.audioIn) +
-              r.textOut * (u.output - u.audioOut)) /
-            1e6
-          : null,
-      };
-    }
+    if (call) this.price(call);
     this.prepare(c);
     if (call && status) {
       const audit = (call.audit ??= { scope: scopeOf(call), reviews: [] });
@@ -384,17 +423,7 @@ export class History {
     this.write(c.id, "case.json.enc", JSON.stringify(c));
     if (!call || status || call.ended)
       this.write(c.id, "context.md.enc", c.context);
-    if (call) {
-      const prefix = "calls/" + call.id + "/";
-      directory(join(this.file(c.id), "calls"));
-      directory(join(this.file(c.id), prefix));
-      const { turns, summary, audit, ...state } = call;
-      if (audit)
-        this.write(c.id, prefix + "context.json.enc", JSON.stringify(audit));
-      this.write(c.id, prefix + "status.json.enc", JSON.stringify(state));
-      this.write(c.id, prefix + "transcript.json.enc", JSON.stringify(turns));
-      if (status) this.write(c.id, prefix + "summary.md.enc", summary);
-    }
+    if (call) this.attemptFiles(c, call, status);
   }
 }
 
@@ -432,8 +461,10 @@ export class Journal {
       this.checkpoint();
     }
   }
-  checkpoint() {
-    if (!this.call.ended) this.db.save(this.c, this.call);
+  checkpoint(milestone = false) {
+    if (this.call.ended) return;
+    if (milestone) this.db.save(this.c, this.call);
+    else this.db.live(this.c, this.call);
   }
   gap(reason: string) {
     if (this.call.ended || this.call.gaps.includes(reason)) return;

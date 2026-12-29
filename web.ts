@@ -72,6 +72,10 @@ export async function control(
     code = await calls.start(key, { confirm: true });
   } else if (path === "/stop") await calls.stop();
   else if (path !== "/status") return { code: 404 };
+  // The live attempt comes from memory, so polling never reloads the archive.
+  // Audit snapshots quote the whole case and stay out of this payload.
+  const running = calls.journal?.call.ended ? undefined : calls.journal;
+  const attempt = running && { ...running.call, audit: undefined };
   return {
     code,
     to,
@@ -80,5 +84,7 @@ export async function control(
     status: calls.status,
     active: !!calls.path,
     started: calls.started,
+    attempt,
+    case: running?.c.id,
   };
 }

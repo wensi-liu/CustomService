@@ -1787,6 +1787,16 @@
       await api("/withdraw");
       await update("/status");
     });
+    // Merge the live attempt from /status into the loaded archive. The full
+    // history is reloaded only when a call starts or ends, or after an edit.
+    function patch(attempt, caseId) {
+      const c = list.find((x) => x.id === caseId);
+      if (!attempt || !c) return false;
+      const i = c.calls.findIndex((x) => x.id === attempt.id);
+      if (i < 0) c.calls.unshift(attempt);
+      else c.calls[i] = { ...c.calls[i], ...attempt };
+      return true;
+    }
     async function update(path, ticket) {
       if (busy && path === "/status") return;
       busy = true;
@@ -1809,15 +1819,10 @@
         active = s.active;
         const elapsed = Math.floor((Date.now() - s.started) / 1000);
         el("timer").textContent = active ? elapsed + "s" : "";
-        if (!loaded || changed || active || path !== "/status") {
-          if (active && loaded) {
-            list = (await api("/history")).cases;
-            render();
-          } else {
-            await refresh();
-            if (!active) await loadProfile();
-          }
-        }
+        if (!loaded || changed || path !== "/status") {
+          await refresh();
+          if (!active) await loadProfile();
+        } else if (active && patch(s.attempt, s.case)) render();
         const last = current()?.calls[0];
         el("menuStatus").textContent = active
           ? (last?.navigation?.join(" → ") ?? "")
