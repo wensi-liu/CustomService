@@ -262,6 +262,20 @@
     .late {
       color: #993817;
     }
+    #replyForm select,
+    #replyForm input {
+      display: block;
+      max-width: 100%;
+      padding: 10px;
+      border: 1px solid #899e98;
+      border-radius: 10px;
+      font: inherit;
+    }
+    #replies {
+      max-height: 380px;
+      overflow: auto;
+      overflow-wrap: anywhere;
+    }
   </style>
   <main>
     <header>CALL DESK &nbsp; / &nbsp; PERSONAL TEST LINE</header>
@@ -304,6 +318,14 @@
             <button id="editCase">Update case</button>
           </div>
           <div id="overview" aria-live="polite"></div>
+          <section id="replyPanel" hidden>
+            <h3>Written follow-up</h3>
+            <p class="muted">
+              Check suggested details against the transcript. Recording a reply
+              leaves the case open for your decision.
+            </p>
+            <div id="replies"></div>
+          </section>
           <h3>Timeline &amp; documents</h3>
           <div id="timeline"></div>
         </div>
@@ -420,6 +442,50 @@
     </article>
   </main>
 
+  <dialog id="replyDialog" aria-labelledby="replyTitle">
+    <form id="replyForm">
+      <h2 id="replyTitle">Review written follow-up</h2>
+      <p id="replySource" class="text"></p>
+      <p class="muted">
+        Confirm the wording and date before relying on the reminder. Closing
+        this reminder leaves case status unchanged.
+      </p>
+      <div class="row">
+        <label
+          >Follow-up<select id="replyState">
+            <option value="Check">Needs clarification</option>
+            <option>Not requested</option>
+            <option>Requested</option>
+            <option>Reported sent</option>
+            <option>Unavailable</option>
+            <option>Promised</option>
+            <option>Closed</option>
+          </select></label
+        >
+        <label
+          >Delivery<select id="replyChannel">
+            <option>Unknown</option>
+            <option>Email</option>
+            <option>Portal</option>
+            <option>Mail</option>
+          </select></label
+        >
+      </div>
+      <label
+        >Reference number<input id="replyReference" maxlength="60"
+      /></label>
+      <label>Expected by<input type="date" id="replyDue" /></label>
+      <label
+        >Reason or review note<input
+          id="replyReason"
+          maxlength="300"
+          placeholder="Why was confirmation skipped or declined?"
+      /></label>
+      <p id="replyError" role="alert"></p>
+      <button id="saveReply">Save follow-up</button>
+      <button type="button" class="light" id="cancelReply">Cancel</button>
+    </form>
+  </dialog>
   <dialog id="caseDialog" aria-labelledby="caseTitle">
     <form id="caseForm">
       <h2 id="caseTitle">Update case</h2>
@@ -1161,12 +1227,125 @@
         .toISOString()
         .slice(0, 10);
     }
+
+    let reviewing, replyTo;
+    function drawReplies(c) {
+      const target = el("replies");
+      target.replaceChildren();
+      const calls = c.calls.filter((call) => call.followUp);
+      el("replyPanel").hidden = !calls.length;
+      for (const call of calls) {
+        const f = call.followUp;
+        const received = c.tracker?.entries.find(
+          (entry) => entry.replyTo === call.id,
+        );
+        const closed = f.state === "Closed";
+        const late = !closed && !received && f.due && f.due < today();
+        const row = node("div", "", "turn");
+        const label = call.mode === "simulation" ? "Simulation" : "Phone";
+        row.append(
+          node(
+            "span",
+            label +
+              " · " +
+              today(new Date(call.started)) +
+              " · " +
+              call.id.slice(0, 8) +
+              (f.version ? " · Reviewed" : " · Draft"),
+          ),
+        );
+        const status = closed
+          ? "Closed"
+          : received
+            ? "Received " + received.date
+            : f.state === "Check"
+              ? "Needs clarification"
+              : f.state;
+        row.append(
+          node(
+            "strong",
+            [
+              status,
+              f.channel !== "Unknown" ? f.channel : "",
+              f.reference ? "Ref " + f.reference : "",
+              !closed && !received && f.due
+                ? (late ? "Overdue " : "Expected by ") + f.due
+                : "",
+            ]
+              .filter(Boolean)
+              .join(" · "),
+            late ? "late" : "",
+          ),
+        );
+        const task = closed
+          ? ""
+          : received
+            ? "Review the written response in the timeline before deciding."
+            : f.state === "Unavailable"
+              ? "Check how to obtain a copy through another channel."
+              : f.state === "Reported sent"
+                ? "Check the delivery channel and record the reply when it arrives."
+                : f.state !== "Promised"
+                  ? "Confirm whether the representative will send a written response."
+                  : late
+                    ? "Check for the missing reply and decide whether to follow up."
+                    : !f.due
+                      ? "Verify the expected delivery date."
+                      : "Check for a reply by the expected date.";
+        if (f.reason) row.append(node("div", f.reason, "muted"));
+        if (task) row.append(node("div", task));
+        const review = node("button", "Review details", "light reviewReply");
+        review.onclick = () => {
+          reviewing = { id: c.id, call: call.id, version: f.version };
+          el("replySource").textContent = f.evidence
+            ? "Representative excerpt · " + f.evidence
+            : "Check the call history for the original wording.";
+          el("replyReason").value = f.reason ?? "";
+          el("replyState").value = f.state;
+          el("replyChannel").value = f.channel;
+          el("replyReference").value = f.reference;
+          el("replyDue").value = f.due;
+          el("replyError").textContent = "";
+          el("replyDialog").showModal();
+        };
+        row.append(review);
+        if (!closed && !received) {
+          const receive = node("button", "Record reply", "light receiveReply");
+          receive.onclick = () => openCase(call.id);
+          row.append(receive);
+        }
+        target.append(row);
+      }
+    }
+    el("cancelReply").onclick = () => el("replyDialog").close();
+    el("replyForm").onsubmit = async (event) => {
+      event.preventDefault();
+      el("saveReply").disabled = true;
+      try {
+        const data = {
+          ...reviewing,
+          reason: el("replyReason").value,
+          state: el("replyState").value,
+          channel: el("replyChannel").value,
+          reference: el("replyReference").value,
+          due: el("replyDue").value,
+        };
+        await api("/review-reply", data);
+        await refresh(data.id);
+        el("replyDialog").close();
+      } catch (error) {
+        el("replyError").textContent = error.message;
+      } finally {
+        el("saveReply").disabled = false;
+      }
+    };
     function drawCase() {
       const c = current(),
         t = c.tracker,
         box = el("overview"),
         timeline = el("timeline");
       const money = (cents) => "$" + (cents / 100).toFixed(2);
+      drawReplies(c);
       box.replaceChildren(node("strong", t?.status ?? "Open"));
       if (t?.due && t.status !== "Resolved") {
         const late = t.due < today();
@@ -1235,6 +1414,7 @@
             date +
               " · " +
               e.kind +
+              (e.replyTo ? " · Reply to " + e.replyTo.slice(0, 8) : "") +
               (e.share ? " · Selected for phone memory" : " · Private"),
           ),
           node("div", e.text),
@@ -1273,7 +1453,12 @@
           });
           await refresh(c.id);
         });
-        row.append(toggle);
+        if (
+          e.replyTo &&
+          c.calls.some((x) => x.id === e.replyTo && x.mode === "simulation")
+        )
+          row.append(node("span", "Simulation only"));
+        else row.append(toggle);
         const remove = node("button", "Remove", "light");
         remove.disabled = active;
         remove.onclick = action(async () => {
@@ -1289,19 +1474,33 @@
         row.append(remove);
       }
     }
-    el("editCase").onclick = () => {
+    el("editCase").onclick = () => openCase();
+    function openCase(link) {
+      replyTo = link;
       const t = current().tracker;
       el("caseForm").reset();
-      el("caseTitle").textContent = "Update " + current().name;
+      el("caseTitle").textContent = link
+        ? "Record reply · " + link.slice(0, 8)
+        : "Update " + current().name;
+      el("kind").disabled = !!link;
+      const simulation = current().calls.some(
+        (x) => x.id === link && x.mode === "simulation",
+      );
+      el("useSummary").disabled = simulation;
+      el("useSummary").closest("label").hidden = simulation;
+      el("entryText").required = !!link;
+      el("entryText").placeholder = link
+        ? "Paste or summarize the written reply. Use synthetic details only."
+        : "Record the source, key facts and unresolved questions";
       el("trackError").textContent = "";
-      el("phase").value = t?.status ?? "Open";
+      el("phase").value = link ? "Review" : (t?.status ?? "Open");
       el("due").value = t?.due ?? "";
       el("nextAction").value = t?.next ?? "";
       for (const field of ["disputed", "recovered"])
         el(field).value = ((t?.[field] ?? 0) / 100).toFixed(2);
       el("eventDate").value = today();
       el("caseDialog").showModal();
-    };
+    }
     el("caseDialog").onclose = () => el("caseForm").reset();
     el("cancelCase").onclick = () => el("caseDialog").close();
     el("caseForm").onsubmit = async (event) => {
@@ -1323,10 +1522,11 @@
       try {
         if (+data.recovered > +data.disputed)
           throw Error("Recovered amount exceeds the disputed amount.");
-        if ((file || share) && !text)
+        if ((replyTo || file || share) && !text)
           throw Error("Add a summary for this entry.");
         if (text)
           data.entry = {
+            replyTo,
             kind: el("kind").value,
             date: el("eventDate").value,
             text,
@@ -1484,6 +1684,8 @@
           "delete",
         ])
           el(id).disabled = active;
+        for (const control of el("replies").querySelectorAll("button"))
+          control.disabled = active;
         ownerPhone = s.to;
         el("sharing").hidden = active || !profile.version;
         el("dial").disabled = active || !s.to;

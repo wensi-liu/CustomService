@@ -1,6 +1,7 @@
 import { randomUUID } from "node:crypto";
 
 type Entry = {
+  replyTo?: string;
   id: string;
   kind: string;
   date: string;
@@ -128,6 +129,14 @@ export function revision(
       text: filter(text.trim()),
       share,
     };
+    if ("replyTo" in entry) {
+      check(
+        kind === "Message" &&
+          typeof entry.replyTo === "string" &&
+          entry.replyTo.length === 36,
+      );
+      item.replyTo = entry.replyTo;
+    }
     if (file !== undefined) {
       check(typeof file === "string");
       item.extension = extension(file);

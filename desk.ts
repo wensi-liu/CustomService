@@ -36,12 +36,13 @@ export async function desk(
       return { code: 403 };
     }
   }
-  if (path === "/track" || path === "/attachment") {
+  if (path === "/review-reply" || path === "/track" || path === "/attachment") {
     if (calls.path) return { code: 409 };
     try {
       if (path === "/attachment")
         return { code: 200, file: db.attachment(id, String(data.item)) };
-      db.track(id, data, profile?.filter());
+      if (path === "/review-reply") db.review(id, data, profile?.filter());
+      else db.track(id, data, profile?.filter());
       return { code: 200 };
     } catch {
       return { code: 400 };
@@ -144,13 +145,18 @@ export async function desk(
           ? "I’m an AI assistant following up on reference H123. Has the credit been restored?"
           : "I’m an AI assistant. Can you explain this $35 increase?",
         "The insurer reversed a credit. Your reference is H123.",
-        "Could you send written confirmation?",
+        "Could you email the written proposal and confirm the delivery date? I cannot accept an offer.",
+        "We'll email the proposal within three business days.",
       ];
       script.forEach((text, i) =>
         setTimeout(
           () => {
             if (calls.journal === log)
-              log.turn(String(i + 1), i === 1 ? "Billing" : "Assistant", text);
+              log.turn(
+                String(i + 1),
+                i % 2 === 1 ? "Billing" : "Assistant",
+                text,
+              );
           },
           (i + 1) * 1500,
         ).unref(),
