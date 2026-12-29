@@ -1,3 +1,4 @@
+import { oneNavigation, concierge } from "./navigation.ts";
 import { join } from "node:path";
 import { Profile } from "./profile.ts";
 import { createServer } from "node:http";
@@ -45,11 +46,15 @@ const calls = new Calls(
   key,
   async (path) => {
     if (!client) throw Error();
-    const ids = await client.outgoingCallerIds.list({
-      phoneNumber: to,
-      limit: 1,
-    });
-    if (ids[0]?.phoneNumber !== to || calls.path !== path) throw Error();
+    const navigation = calls.journal?.call.navigationModel === model;
+    if (!navigation) {
+      const ids = await client.outgoingCallerIds.list({
+        phoneNumber: to,
+        limit: 1,
+      });
+      if (ids[0]?.phoneNumber !== to || calls.path !== path) throw Error();
+    }
+    if (calls.path !== path) throw Error();
     const xml = new twilio.twiml.VoiceResponse();
     xml.connect().stream({
       url: url.replace("https:", "wss:") + path,
@@ -58,7 +63,8 @@ const calls = new Calls(
     xml.hangup();
     const call = await client.calls.create({
       from,
-      to,
+      to: navigation ? concierge : to,
+      record: false,
       twiml: xml.toString(),
       statusCallback: url + "/status" + path,
       timeLimit: seconds,
@@ -72,6 +78,10 @@ const calls = new Calls(
   () => checkRealtime(openRealtime),
 );
 
+const navigate =
+  enabled && process.argv.includes("--navigation-once")
+    ? oneNavigation(db, calls)
+    : undefined;
 const html = readFileSync(new URL("./index.html", import.meta.url));
 createServer(async (req, res) => {
   res.setHeader("Cache-Control", "no-store");
@@ -106,6 +116,12 @@ createServer(async (req, res) => {
       raw += chunk;
       if (raw.length > (req.url === "/track" ? 20971520 + 16384 : 16384))
         return res.writeHead(413).end();
+    }
+    if (navigate && req.url === "/navigation") {
+      const code = await navigate(supplied, JSON.parse(raw));
+      return res
+        .writeHead(code, { "Content-Type": "application/json" })
+        .end(JSON.stringify({ code }));
     }
     const result = await desk(
       db,
