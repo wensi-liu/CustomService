@@ -207,6 +207,19 @@ test(
     await page.locator("#script").getByText(/H123/).waitFor({ timeout: 8000 });
     await page.click("#stop");
     await page.locator("#status").filter({ hasText: "Ended" }).waitFor();
+    await page.click("#replies .reviewReply");
+    assert.equal(await page.inputValue("#replyReference"), "H123");
+    await page.selectOption("#replyState", "Promised");
+    await page.selectOption("#replyChannel", "Email");
+    await page.fill("#replyDue", "2020-01-03");
+    await page.click("#saveReply");
+    await page.locator("#replies").filter({ hasText: "Overdue" }).waitFor();
+    await page.click("#replies .receiveReply");
+    assert.ok(await page.isDisabled("#useSummary"));
+    await page.fill("#entryText", "Synthetic reply received");
+    await page.click("#saveCase");
+    await page.locator("#replies").filter({ hasText: "Received" }).waitFor();
+    assert.doesNotMatch(await page.innerText("#brief"), /Synthetic reply/);
     await page.locator("#history summary").first().click();
     await page
       .locator("#history")

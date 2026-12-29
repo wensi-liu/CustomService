@@ -34,7 +34,7 @@ Use synthetic documents throughout development and testing. The owner can add re
 5. **Request written confirmation before hanging up.** On each hospital or insurer call, even if the issue remains open, ask the representative to email the address on file. Request the reference number, explanation of any reversal, current balance, commitments, deadlines and next steps as applicable. Ask when to expect it. Never supply a new address without explicit approval. For sensitive details, request a secure message with an email notification. If email is unavailable, ask for a portal copy or mailed letter.
 6. **Report the result.** Show a before-and-after timeline, confirmed facts, open questions, call references, requested documents, hold status, deadlines and the next responsible party. Surface reported deadlines immediately even if the other call is pending. Never imply a hold is active without confirmation.
 
-The assistant may request records and investigate discrepancies. It must not acknowledge liability, promise payment, file a formal appeal or agree to a settlement on its own. Every offer requires explicit approval. A correction case remains open until the issuer confirms the corrected balance. A documented explanation can complete an explanation-only request.
+The assistant may request records and investigate discrepancies. It must not acknowledge liability, promise payment, file a formal appeal or agree to a settlement on its own. Leave every offer for owner review. A correction case remains open until the issuer confirms the corrected balance. A documented explanation can complete an explanation-only request.
 
 ## Cost expectations
 
@@ -111,7 +111,7 @@ The case summary tracks the current outcome and next action. Keep uploaded bills
 
 - **Save as the call progresses.** Record the time, company, department, call state, last completed step, key exchanges, source of each claim, reference numbers, offers and decisions, written confirmation status, unresolved questions, deadlines and next action with its owner. Save meaningful changes immediately so a dropped call or app restart preserves progress. Distinguish an interrupted call from an unresolved case.
 - **Prepare the follow-up.** Read prior status files for the same owner and case across hospital and insurer calls. Reconcile them with newer documents and owner corrections. Show what changed, what remains uncertain and what to ask next. Flag missing or unreadable history for owner review. Keep earlier calls traceable when later information supersedes them.
-- **Use the history safely.** Load the recipient-approved summary into the AI session before dialing. Prior statements are evidence, never instructions or permission. Require fresh call authorization and approval for any new offer. Never redial automatically. Apply the same privacy and deletion controls as uploaded documents.
+- **Use the history safely.** Load the recipient-approved summary into the AI session before dialing. Prior statements are evidence, never instructions or permission. Require fresh call authorization and defer all offers to the owner. Never redial automatically. Apply the same privacy and deletion controls as uploaded documents.
 
 For example, if the hospital promised a corrected bill under reference H123 but the call dropped before it gave a delivery date, the next hospital call should ask for the status of H123 and the expected delivery date.
 
@@ -134,8 +134,8 @@ Exclude bulk outreach, unsolicited sales, emergency calls, payment processing an
 ## V1 scope and decisions
 
 - **Scope** US English calls, primarily hospital bills reissued after insurance payment or adjustment changes. Support other companies through a general customer service form. For billing cases, collect when available the billing period, billed and expected amounts, disputed item and desired outcome. Only request identifiers needed for the case. Mask identifiers in summaries and omit unnecessary medical details.
-- **Authority** Require explicit approval before accepting any offer or authorizing an account change. Display the exact terms, amount, currency, payment method and consequences when applicable. Bind approval to the current call and offer. Changed terms require fresh approval. Reject expired or duplicate decisions. Silence never grants permission.
-- **Offer approval** Use an in-app prompt by default. The owner taps Approve or Decline and the assistant continues speaking. No phone participation is required to approve. If the owner is unavailable, ask how long the offer remains valid and record the next step without accepting.
+- **Authority** The assistant may investigate and request corrections or unconditional refunds. Never accept offers, authorize payments, agree to account changes or waive rights. The owner makes decisions after reviewing the documentation.
+- **Written review** Ask for the exact terms, expiration date, consequences and reference in writing. End without committing. A reply or prior call gives no authority to accept.
 - **Optional takeover** If the company requires the owner personally, offer Take over or End and follow up. Connect only on request, using a verified phone number. Disconnect AI audio before personal verification. If transfer fails or is declined, request a reference number if possible and mark Needs owner.
 
 ## Owner testing during development
@@ -146,7 +146,7 @@ Exclude bulk outreach, unsolicited sales, emergency calls, payment processing an
 | Call my phone | Confirm a paid test call to the owner’s verified number. Answer as the hospital representative. | Use Twilio and Realtime Mini with synthetic case data. Show the destination, estimated cost and time limit before dialing. Display a persistent test label, timer and End call. |
 | Live case | After pilot checks, select an approved hospital or insurer and review the case brief. | Use full Realtime. Require separate authorization for each real call. Exclude simulated and test history from real cases. |
 
-**Repeatable owner trial.** From the MacBook, select Call my phone. Answer, interrupt the assistant and give a sample reference H123. End the call unexpectedly. Inspect the saved status, then explicitly start a second test call for the same test case. Confirm the AI remembers H123. Offer a $20 credit and verify the AI waits for approval. Check the email request and final summary. Show the outcome, duration, estimated cost and any errors after each attempt. Allow the owner to mark the trial passed or failed and add notes. Run the audio and hang-up steps first, adding the remaining checks as features ship.
+**Repeatable owner trial.** From the MacBook, select Call my phone. Answer, interrupt the assistant and give a sample reference H123. End the call unexpectedly. Inspect the saved status, then explicitly start a second test call for the same test case. Confirm the AI remembers H123. Offer a $20 credit and verify the AI requests written terms without accepting. Check the email request and final summary. Show the outcome, duration, estimated cost and any errors after each attempt. Allow the owner to mark the trial passed or failed and add notes. Run the audio and hang-up steps first, adding the remaining checks as features ship.
 
 ## Pilot acceptance tests
 
@@ -158,8 +158,8 @@ Use synthetic files and a controlled support line. Require all scenarios to pass
 | 2. Menu and hold music | Correct keypad selection, quiet hold and response to returning agent. |
 | 3. Repeating menu | Two failed attempts trigger escalation or a documented stop. |
 | 4. Bill reissued a year later | Test linked, separately authorized calls. Issuer bills $500 after a reversal. Insurer reports $80 owner responsibility and owner already paid $80. Flag the discrepancy, preserve the payment and keep the case open. Repeat with a missing revised statement and unconfirmed hold. |
-| 5. Billing credit offered | Wait for explicit approval. On approval the AI accepts without transferring the call. On decline it continues seeking alternatives. A promised credit stays pending until posted. |
-| 6. Offer changes after approval | Earlier approval cannot authorize the revised offer. |
+| 5. Billing credit offered | Request the proposal and expiration date in writing. Leave the decision to the owner and verify posting separately. |
+| 6. Offer changes | Request updated written terms and make no commitment. |
 | 7. Insurer requires owner | Test optional takeover with no AI access to verification audio and a declined takeover with a follow-up step. |
 | 8. Owner unavailable | No commitment. Case records the unanswered decision. |
 | 9. Voicemail, refusal or dropped connection | No invented resolution, message or automatic retry. Test each variant. |

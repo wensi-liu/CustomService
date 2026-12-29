@@ -1,3 +1,9 @@
+import {
+  delivery,
+  reviewReply,
+  summarizeReply,
+  type FollowUp,
+} from "./followup.ts";
 import { brief, revision, type Tracker } from "./tracker.ts";
 import type { Figures } from "./aetna.ts";
 import type { Snapshot } from "./profile.ts";
@@ -32,6 +38,7 @@ export function redact(text: string) {
     );
 }
 type Turn = {
+  delivery?: string;
   id: string;
   speaker: "Assistant" | "Billing";
   text: string;
@@ -39,6 +46,7 @@ type Turn = {
 };
 type Mode = "phone" | "simulation";
 type Attempt = {
+  followUp?: FollowUp;
   id: string;
   mode: Mode;
   navigation?: string[];
@@ -144,6 +152,17 @@ export class History {
       throw Error("Unknown attachment");
     return this.read(id, "documents/" + item + ".enc");
   }
+  review(
+    id: string,
+    data: Record<string, unknown>,
+    filter: (s: string) => string = (s) => s,
+  ) {
+    const c = this.get(id);
+    const call = c.calls.find((x) => x.id === data.call);
+    if (!call?.ended) throw Error("Unknown call");
+    call.followUp = reviewReply(call.followUp, data, (s) => redact(filter(s)));
+    this.save(c, call);
+  }
   track(
     id: string,
     data: Record<string, unknown>,
@@ -153,6 +172,19 @@ export class History {
     const { tracker, upload } = revision(c.tracker, data, (s) =>
       redact(filter(s)),
     );
+    if (
+      tracker.entries.some(
+        (e) =>
+          e.replyTo &&
+          !c.calls.some(
+            (x) =>
+              x.id === e.replyTo &&
+              x.followUp &&
+              (!e.share || x.mode === "phone"),
+          ),
+      )
+    )
+      throw Error("Unknown reply");
     c.tracker = tracker;
     const folder = join(this.file(id), "documents");
     if (upload) {
@@ -222,6 +254,7 @@ export class History {
       call.status = status;
       call.ended = status === "Interrupted" ? call.updated : Date.now();
       call.summary = summarize(call);
+      call.followUp = summarizeReply(call.turns);
     }
     if (call) {
       call.updated = call.ended ?? Date.now();
@@ -355,10 +388,12 @@ export class Journal {
     )
       return;
     this.stamp(id);
+    const filtered = this.filter(text);
     this.call.turns.push({
       id,
       speaker,
-      text: redact(this.filter(text)),
+      text: redact(filtered),
+      delivery: speaker === "Billing" ? delivery(filtered) : undefined,
       at: this.times.get(id)!,
     });
     this.call.turns.sort(
