@@ -77,13 +77,25 @@ createServer(async (req, res) => {
   res.setHeader("Cache-Control", "no-store");
   res.setHeader(
     "Content-Security-Policy",
-    "default-src 'self'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; frame-ancestors 'none'",
+    "default-src 'self'; script-src 'self' 'unsafe-inline'; worker-src 'self'; style-src 'unsafe-inline'; frame-ancestors 'none'",
   );
   if (req.headers.host !== "127.0.0.1:" + port) return res.writeHead(403).end();
   if (req.method === "GET" && req.url === "/")
     return res
       .writeHead(200, { "Content-Type": "text/html; charset=utf-8" })
       .end(html);
+  if (
+    req.method === "GET" &&
+    ["/pdf.min.mjs", "/pdf.worker.min.mjs"].includes(req.url!)
+  ) {
+    const asset = new URL(
+      "./node_modules/pdfjs-dist/build" + req.url,
+      import.meta.url,
+    );
+    return res
+      .writeHead(200, { "Content-Type": "text/javascript" })
+      .end(readFileSync(asset));
+  }
   if (req.method !== "POST") return res.writeHead(405).end();
   const supplied = String(req.headers["x-owner"] || "");
   if (key !== supplied) return res.writeHead(401).end();

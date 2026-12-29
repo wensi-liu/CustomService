@@ -1,3 +1,4 @@
+import { PDFDocument } from "pdf-lib";
 import { mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -37,6 +38,78 @@ test(
     await page.click("#unlock");
     await page.waitForSelector("#simulate");
     assert.ok(await page.isDisabled("#dial"));
+    const portal = page.locator("#aetnaLogin");
+    assert.equal(
+      await portal.getAttribute("href"),
+      "https://www.aetna.com/about-us/login.html",
+    );
+    await page.click("#aetnaOpen");
+    const pdf = await PDFDocument.create();
+    const sheet = pdf.addPage();
+    sheet.drawText("Plan paid: $800.12", { y: 700 });
+    sheet.drawText("You owe: $200.00", { y: 650 });
+    sheet.drawText("PRIVATE-FIXTURE", { y: 600 });
+    const requests: string[] = [];
+    page.on("request", (r) => {
+      if (r.postData()) requests.push(r.postData()!);
+    });
+    const originalBytes = Buffer.from(await pdf.save());
+    await page.setInputFiles("#originalPdf", {
+      name: "private.pdf",
+      mimeType: "application/pdf",
+      buffer: originalBytes,
+    });
+    await page.waitForFunction(
+      () =>
+        document.querySelector<HTMLInputElement>("#originalPaid")?.value ===
+        "800.12",
+      null,
+      { timeout: 10000 },
+    );
+    assert.equal(await page.inputValue("#originalShare"), "200.00");
+    await page
+      .locator("#aetnaDiff")
+      .filter({ hasText: "revised EOB is available" })
+      .waitFor();
+    await page.setInputFiles("#newPdf", {
+      name: "other.pdf",
+      mimeType: "application/pdf",
+      buffer: originalBytes,
+    });
+    await page.locator("#newHint").filter({ hasText: "same PDF" }).waitFor();
+    assert.equal(await page.inputValue("#newPaid"), "");
+    pdf.addPage().drawText("Plan paid: $12.00", { y: 500 });
+    await page.setInputFiles("#newPdf", {
+      name: "multiple.pdf",
+      mimeType: "application/pdf",
+      buffer: Buffer.from(await pdf.save()),
+    });
+    await page
+      .locator("#newHint")
+      .filter({ hasText: "multiple matches" })
+      .waitFor();
+    assert.equal(await page.inputValue("#newPaid"), "");
+    await page.fill("#newPaid", "0");
+    await page.fill("#newShare", "200");
+    await page.fill("#paid", "200");
+    await page.fill("#bill", "800.12");
+    await page.locator("#aetnaDiff").filter({ hasText: "$800.12" }).waitFor();
+    assert.match(await page.innerText("#aetnaDiff"), /\$800.12 above/);
+    assert.ok(await page.isDisabled("#saveEob"));
+    await page.check("#reviewed");
+    await page.click("#saveEob");
+    await page.waitForSelector("#aetnaDialog", { state: "hidden" });
+    assert.ok(
+      requests.every(
+        (x) =>
+          !x.includes("PRIVATE-FIXTURE") &&
+          !x.includes("private.pdf") &&
+          !x.includes("JVBER"),
+      ),
+    );
+    await page.click("#aetnaOpen");
+    assert.equal(await page.inputValue("#bill"), "800.12");
+    await page.click("#closeEob");
     const password = "synthetic-test-passphrase";
     await page.click("#manageProfile");
     await page.fill("#pf-name", "Olive Tester");

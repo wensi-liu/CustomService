@@ -1,3 +1,4 @@
+import { validatedFigures } from "./aetna.ts";
 import type { Profile, Snapshot } from "./profile.ts";
 import { control } from "./web.ts";
 import type { Calls } from "./call.ts";
@@ -32,6 +33,18 @@ export async function desk(
       return { code: 200, profile: profile.summary() };
     } catch {
       return { code: 403 };
+    }
+  }
+  if (path === "/aetna") {
+    if (calls.path) return { code: 409 };
+    if (data.reviewed !== true) return { code: 400 };
+    try {
+      const c = db.get(id);
+      c.aetna = validatedFigures(data.figures);
+      db.save(c);
+      return { code: 200 };
+    } catch {
+      return { code: 400 };
     }
   }
   if (path === "/history") return { code: 200, cases: db.list() };

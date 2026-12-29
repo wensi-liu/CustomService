@@ -259,6 +259,25 @@
           /><button id="create">Create case</button>
         </div>
         <div class="panel">
+          <h2>Aetna · Employer plan</h2>
+          <p class="muted">
+            Choose Member on Aetna’s site. Find the claim by service date and
+            download the original and revised Explanation of Benefits (EOB), if
+            available. Sign in only on Aetna’s site.
+          </p>
+          <div class="row">
+            <button id="aetnaOpen">Compare statements</button
+            ><a
+              id="aetnaLogin"
+              href="https://www.aetna.com/about-us/login.html"
+              target="_blank"
+              rel="noopener noreferrer"
+              >Open Aetna member login ↗</a
+            >
+          </div>
+          <p class="muted" id="eobStatus"></p>
+        </div>
+        <div class="panel">
           <h2>Phone memory</h2>
           <p class="muted">
             Review the notes and previous billing replies below. This is the
@@ -377,6 +396,73 @@
     <p id="approvalError" role="alert"></p>
     <button class="light" id="cancelReview">Cancel</button>
     <button id="approveCall">Approve and call</button>
+  </dialog>
+  <dialog id="aetnaDialog" aria-labelledby="aetnaTitle">
+    <div class="row">
+      <h2 id="aetnaTitle">Compare Aetna statements</h2>
+      <button class="light" id="closeEob">Close</button>
+    </div>
+    <p id="eobCase"></p>
+    <p>
+      Use fictional data for this rehearsal. Match the same service and claim
+      across both statements. Leave unknown amounts blank.
+    </p>
+    <button class="light" id="eobDemo">Try an example</button>
+    <label>Service date (optional)<input id="service" type="date" /></label>
+    <fieldset>
+      <legend>Original EOB</legend>
+      <label
+        >Read local PDF<input
+          type="file"
+          accept="application/pdf"
+          id="originalPdf"
+      /></label>
+      <div role="status" id="originalHint" class="muted"></div>
+      <div class="profileGrid">
+        <label
+          >Plan paid ($)<input id="originalPaid" inputmode="decimal"
+        /></label>
+        <label
+          >Your share ($)<input id="originalShare" inputmode="decimal"
+        /></label>
+      </div>
+    </fieldset>
+    <fieldset>
+      <legend>Revised EOB</legend>
+      <label
+        >Read local PDF<input type="file" accept="application/pdf" id="newPdf"
+      /></label>
+      <div role="status" id="newHint" class="muted"></div>
+      <div class="profileGrid">
+        <label>Plan paid ($)<input id="newPaid" inputmode="decimal" /></label>
+        <label>Your share ($)<input id="newShare" inputmode="decimal" /></label>
+      </div>
+    </fieldset>
+    <div class="profileGrid">
+      <label
+        >Already paid by you ($)<input id="paid" inputmode="decimal"
+      /></label>
+      <label
+        >Current hospital balance ($)<input id="bill" inputmode="decimal"
+      /></label>
+    </div>
+    <aside id="aetnaDiff" class="text" aria-live="polite"></aside>
+    <p class="muted">
+      This compares amounts only. A lower plan payment alone does not establish
+      what you owe. Confirm the adjustment, reason and current responsibility
+      with Aetna.
+    </p>
+    <label
+      ><input id="reviewed" type="checkbox" /> I checked the amounts against the
+      same claim.</label
+    >
+    <small
+      >PDFs stay in this browser tab. Saving replaces this case’s previous
+      figures. The encrypted figures stay outside phone memory.</small
+    >
+    <button id="saveEob">Save figures</button>
+    <button class="light" id="removeEob">Clear saved figures</button>
+    <div id="eobError" role="alert"></div>
   </dialog>
   <script>
     const el = (id) => document.getElementById(id);
@@ -597,12 +683,228 @@
         ? count + " attempts · estimated known costs $" + sum.toFixed(4)
         : "No matching calls yet.";
     }
+    const amounts = [
+      "originalPaid",
+      "originalShare",
+      "newPaid",
+      "newShare",
+      "paid",
+      "bill",
+    ];
+    const eobFields = ["service", ...amounts];
+    let editingCase,
+      reading = 0;
+    function eobStatus() {
+      el("eobStatus").textContent = current()?.aetna
+        ? "Reviewed figures saved locally" +
+          (current().aetna.service ? " · " + current().aetna.service : "")
+        : "Manual sign-in · No automatic account access";
+    }
+    const fingerprints = new Map();
+    function loadFigures(values = {}) {
+      fingerprints.clear();
+      reading++;
+      for (const k of eobFields) el(k).value = values[k] ?? "";
+      for (const stage of ["original", "new"]) {
+        el(stage + "Pdf").value = "";
+        el(stage + "Hint").textContent = "";
+      }
+      el("eobError").textContent = "";
+      el("reviewed").checked = false;
+      compare();
+    }
+    function compare() {
+      const v = {},
+        lines = [];
+      const money = (cents) =>
+        (cents / 100).toLocaleString("en-US", {
+          style: "currency",
+          currency: "USD",
+        });
+      const output = el("aetnaDiff");
+      el("saveEob").disabled = true;
+      for (const k of amounts) {
+        const value = el(k).value.trim();
+        if (!value) continue;
+        if (!/^\d{1,8}(\.\d{1,2})?$/.test(value)) {
+          output.textContent =
+            "Use positive dollar amounts or zero, with up to two decimal places and no commas.";
+          return;
+        }
+        const [d, f = ""] = value.split(".");
+        v[k] = Number(d) * 100 + Number(f.padEnd(2, "0"));
+      }
+      if (v.originalPaid != null && v.newPaid != null)
+        lines.push("Plan payment change: " + money(v.newPaid - v.originalPaid));
+      if (v.originalShare != null && v.newShare != null)
+        lines.push(
+          "Change in your listed share: " + money(v.newShare - v.originalShare),
+        );
+      if (v.newShare != null && v.paid != null && v.bill != null) {
+        const difference = v.bill + v.paid - v.newShare;
+        lines.push(
+          difference === 0
+            ? "The revised share matches your payments plus the hospital balance."
+            : "Payments plus balance are " +
+                money(Math.abs(difference)) +
+                (difference > 0 ? " above" : " below") +
+                " the revised share. Ask the hospital to reconcile its ledger.",
+        );
+      } else
+        lines.push(
+          "To compare the hospital balance, include the revised share, your payments and the current bill.",
+        );
+      if (v.newPaid == null && v.newShare == null)
+        lines.push("Ask Aetna whether a revised EOB is available.");
+      output.textContent = lines.join("\n");
+      el("saveEob").disabled =
+        !el("reviewed").checked || Object.keys(v).length === 0;
+    }
+    for (const k of eobFields)
+      el(k).oninput = () => {
+        el("reviewed").checked = false;
+        compare();
+      };
+    el("reviewed").onchange = compare;
+    el("aetnaOpen").onclick = () => {
+      editingCase = selected;
+      el("eobCase").textContent = "Case · " + current().name;
+      el("removeEob").hidden = !current().aetna;
+      loadFigures(current().aetna);
+      el("aetnaDialog").showModal();
+    };
+    el("eobDemo").onclick = () =>
+      loadFigures({
+        originalPaid: "800.00",
+        newPaid: "0",
+        originalShare: "200.00",
+        newShare: "200.00",
+        bill: "800.00",
+        paid: "200.00",
+      });
+    el("closeEob").onclick = () => el("aetnaDialog").close();
+    el("aetnaDialog").onclose = () => {
+      editingCase = undefined;
+      loadFigures();
+    };
+    async function saveFigures(figures) {
+      try {
+        if (!editingCase || editingCase !== selected) return;
+        await api("/aetna", {
+          id: editingCase,
+          reviewed: figures === null || el("reviewed").checked,
+          figures,
+        });
+        current().aetna = figures;
+        eobStatus();
+        el("aetnaDialog").close();
+      } catch {
+        el("eobError").textContent =
+          "Could not save. Check the numbers and date, and end any active call.";
+      }
+    }
+    el("saveEob").onclick = () =>
+      saveFigures(
+        Object.fromEntries(eobFields.map((k) => [k, el(k).value.trim()])),
+      );
+    el("removeEob").onclick = () => {
+      if (confirm("Remove the saved Aetna figures for this case?"))
+        saveFigures(null);
+    };
+    const labelsForAmount = {
+      Paid: /\b(?:plan paid|paid by (?:your plan|aetna)|aetna paid|we paid)\s*:?\s*\$\s*([\d,]+\.\d{2})(?!\d)/gi,
+      Share:
+        /\b(?:you owe|you may owe|your share|patient responsibility|member responsibility|amount you owe)\s*:?\s*\$\s*([\d,]+\.\d{2})(?!\d)/gi,
+    };
+    for (const stage of ["original", "new"]) {
+      const picker = el(stage + "Pdf");
+      picker.onchange = async () => {
+        const file = picker.files[0];
+        if (!file) return;
+        const token = reading;
+        const hint = el(stage + "Hint");
+        hint.textContent = "Reading in your browser…";
+        for (const k of Object.keys(labelsForAmount)) el(stage + k).value = "";
+        el("reviewed").checked = false;
+        compare();
+        const pickers = ["originalPdf", "newPdf", "eobDemo", "reviewed"].map(
+          el,
+        );
+        pickers.forEach((x) => (x.disabled = true));
+        let task;
+        try {
+          if (file.size > 15 * 1024 * 1024) throw Error();
+          const bytes = await file.arrayBuffer();
+          const digest = new Uint8Array(
+            await crypto.subtle.digest("SHA-256", bytes),
+          ).join(",");
+          if (token !== reading) return;
+          fingerprints.delete(stage);
+          if (
+            fingerprints.get(stage === "new" ? "original" : "new") === digest
+          ) {
+            hint.textContent =
+              "This is the same PDF. Select a different statement or enter the amounts manually.";
+            return;
+          }
+          const pdf = await import("/pdf.min.mjs");
+          pdf.GlobalWorkerOptions.workerSrc = "/pdf.worker.min.mjs";
+          task = pdf.getDocument({
+            data: new Uint8Array(bytes),
+            isEvalSupported: false,
+            useWasm: false,
+            disableFontFace: true,
+            verbosity: 0,
+          });
+          const doc = await task.promise;
+          if (doc.numPages > 60) throw Error();
+          const found = { Paid: [], Share: [] };
+          for (let page = 1; page <= doc.numPages; page++) {
+            if (token !== reading) return;
+            const sheet = await doc.getPage(page);
+            const content = await sheet.getTextContent();
+            const text = content.items.map((x) => x.str || "").join(" ");
+            for (const [k, re] of Object.entries(labelsForAmount)) {
+              for (const match of text.matchAll(re))
+                found[k].push({ page, amount: match[1].replaceAll(",", "") });
+            }
+          }
+          if (token !== reading) return;
+          fingerprints.set(stage, digest);
+          const results = [];
+          for (const [k, items] of Object.entries(found)) {
+            const label = k === "Paid" ? "Plan paid" : "Your share";
+            if (items.length === 1) {
+              el(stage + k).value = items[0].amount;
+              results.push(label + " suggested from page " + items[0].page);
+            } else
+              results.push(
+                label +
+                  (items.length ? " has multiple matches" : " was not found") +
+                  ". Enter manually.",
+              );
+          }
+          hint.textContent = results.join(" · ");
+        } catch {
+          if (token === reading)
+            hint.textContent =
+              "Unable to read this PDF. Use a text PDF up to 15 MB and 60 pages, or enter amounts manually.";
+        } finally {
+          task?.destroy().catch(() => {});
+          picker.value = "";
+          pickers.forEach((x) => (x.disabled = false));
+          el("reviewed").checked = false;
+          compare();
+        }
+      };
+    }
     function choose(id) {
       if (id !== selected) {
         el("all").checked = false;
         el("search").value = "";
       }
       selected = id;
+      eobStatus();
       resetSharing();
       el("cases").value = id;
       el("brief").textContent = current().context || "No phone history yet.";
@@ -703,6 +1005,7 @@
           "simulate",
           "new",
           "manageProfile",
+          "aetnaOpen",
           "recipient",
           "create",
           "cases",
