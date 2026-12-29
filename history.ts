@@ -1,3 +1,4 @@
+import type { Figures } from "./aetna.ts";
 import type { Snapshot } from "./profile.ts";
 import {
   randomUUID,
@@ -59,6 +60,7 @@ type Attempt = {
   };
 };
 type Case = {
+  aetna?: Figures;
   id: string;
   name: string;
   context: string;
