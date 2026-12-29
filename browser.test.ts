@@ -38,6 +38,45 @@ test(
     await page.click("#unlock");
     await page.waitForSelector("#simulate");
     assert.ok(await page.isDisabled("#dial"));
+    await page.click("#editCase");
+    await page.selectOption("#phase", "Waiting");
+    await page.fill("#disputed", "80");
+    await page.fill("#recovered", "20");
+    await page.fill("#due", "2020-01-01");
+    await page.selectOption("#kind", "Receipt");
+    await page.fill("#entryText", "Synthetic payment");
+    await page.setInputFiles("#evidence", {
+      name: "receipt.pdf",
+      mimeType: "application/pdf",
+      buffer: Buffer.from("%PDF-1.7 demo"),
+    });
+    await page.click("#saveCase");
+    await page.waitForSelector("#caseDialog", { state: "hidden" });
+    assert.match(await page.innerText("#overview"), /Waiting.*Overdue/s);
+    assert.match(await page.innerText("#timeline"), /Synthetic payment/);
+    assert.doesNotMatch(await page.innerText("#brief"), /Synthetic payment/);
+    const download = page.waitForEvent("download");
+    await page.click("#timeline .download");
+    assert.equal((await download).suggestedFilename(), "Receipt.pdf");
+    await page.click("#editCase");
+    await page.fill("#entryText", "Review R42");
+    await page.check("#useSummary");
+    await page.click("#saveCase");
+    await page.waitForSelector("#caseDialog", { state: "hidden" });
+    assert.match(await page.innerText("#brief"), /Review R42/);
+    await page.locator("#timeline .toggle").first().click();
+    await page.waitForFunction(
+      () =>
+        !document.querySelector("#brief")?.textContent?.includes("Review R42"),
+    );
+    assert.match(await page.innerText("#timeline"), /Review R42/);
+    page.once("dialog", (dialog) => dialog.accept());
+    await page
+      .locator("#timeline .turn")
+      .filter({ hasText: "Synthetic payment" })
+      .getByText("Remove", { exact: true })
+      .click();
+    await page.waitForSelector("#timeline .download", { state: "detached" });
     const portal = page.locator("#aetnaLogin");
     assert.equal(
       await portal.getAttribute("href"),

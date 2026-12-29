@@ -104,7 +104,8 @@ createServer(async (req, res) => {
     req.setEncoding("utf8");
     for await (const chunk of req) {
       raw += chunk;
-      if (raw.length > 16384) return res.writeHead(413).end();
+      if (raw.length > (req.url === "/track" ? 20971520 + 16384 : 16384))
+        return res.writeHead(413).end();
     }
     const result = await desk(
       db,
