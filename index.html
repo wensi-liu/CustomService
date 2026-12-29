@@ -418,6 +418,7 @@
           id="originalPdf"
       /></label>
       <div role="status" id="originalHint" class="muted"></div>
+      <select hidden aria-label="original claim" id="originalClaim"></select>
       <div class="profileGrid">
         <label
           >Plan paid ($)<input id="originalPaid" inputmode="decimal"
@@ -433,6 +434,7 @@
         >Read local PDF<input type="file" accept="application/pdf" id="newPdf"
       /></label>
       <div role="status" id="newHint" class="muted"></div>
+      <select hidden aria-label="new claim" id="newClaim"></select>
       <div class="profileGrid">
         <label>Plan paid ($)<input id="newPaid" inputmode="decimal" /></label>
         <label>Your share ($)<input id="newShare" inputmode="decimal" /></label>
@@ -700,6 +702,89 @@
           (current().aetna.service ? " · " + current().aetna.service : "")
         : "Manual sign-in · No automatic account access";
     }
+    function tableClaims(text, page) {
+      const rows = [];
+      for (const claim of text.split(/\bclaim\s+id\b/i).slice(1)) {
+        const [header, totals] = claim.split(/\btotals\s*:/i);
+        if (!totals || !/amount\s+billed/i.test(header)) continue;
+        const dates = [
+          ...new Set(
+            header
+              .split(/amount\s+billed/i)
+              .at(-1)
+              .match(/\b\d{1,2}\/\d{1,2}\/\d{2,4}\b/g),
+          ),
+        ];
+        if (dates.length !== 1) continue;
+        const [m, d, y] = dates[0].split("/");
+        const date =
+          (y.length === 2 ? "20" + y : y) +
+          "-" +
+          m.padStart(2, "0") +
+          "-" +
+          d.padStart(2, "0");
+        if (
+          !Number.isFinite(Date.parse(date)) ||
+          new Date(date).toISOString().slice(0, 10) !== date
+        )
+          continue;
+        const values = totals.trim().split(/\s+/).slice(0, 8);
+        if (
+          values.length !== 8 ||
+          !values.every((v) => /^\$?[\d,]+\.\d{2}$/.test(v))
+        )
+          continue;
+        const [
+          billed,
+          allowed,
+          copay,
+          deduct,
+          eligible,
+          paid,
+          coinsurance,
+          share,
+        ] = values.map((v) => Math.round(Number(v.replace(/[$,]/g, "")) * 100));
+        if (
+          eligible !== paid + coinsurance ||
+          share !== copay + deduct + coinsurance ||
+          allowed !== paid + share
+        )
+          continue;
+        rows.push({ page, date, billed, paid, share });
+      }
+      return rows;
+    }
+    const tables = {};
+    function setClaims(stage, rows) {
+      const menu = el(stage + "Claim");
+      tables[stage] = rows;
+      menu.hidden = !rows.length;
+      menu.replaceChildren(
+        new Option("Select one claim…", ""),
+        ...rows.map(
+          (r, i) =>
+            new Option(
+              "Page " +
+                r.page +
+                " · " +
+                r.date +
+                " · billed $" +
+                (r.billed / 100).toFixed(2) +
+                " · share $" +
+                (r.share / 100).toFixed(2),
+              String(i),
+            ),
+        ),
+      );
+      menu.onchange = () => {
+        const row = rows[menu.value];
+        el(stage + "Paid").value = row ? (row.paid / 100).toFixed(2) : "";
+        el(stage + "Share").value = row ? (row.share / 100).toFixed(2) : "";
+        if (row) el("service").value = row.date;
+        el("reviewed").checked = false;
+        compare();
+      };
+    }
     const fingerprints = new Map();
     function loadFigures(values = {}) {
       fingerprints.clear();
@@ -708,6 +793,7 @@
       for (const stage of ["original", "new"]) {
         el(stage + "Pdf").value = "";
         el(stage + "Hint").textContent = "";
+        setClaims(stage, []);
       }
       el("eobError").textContent = "";
       el("reviewed").checked = false;
@@ -723,6 +809,19 @@
         });
       const output = el("aetnaDiff");
       el("saveEob").disabled = true;
+      const selectedRows = ["original", "new"]
+        .map((stage) => tables[stage]?.[el(stage + "Claim").value])
+        .filter(Boolean);
+      if (new Set(selectedRows.map((row) => row.date)).size > 1) {
+        output.textContent =
+          "These claims have different service dates. Review them in separate cases.";
+        return;
+      }
+      if (selectedRows.some((row) => row.date !== el("service").value)) {
+        output.textContent =
+          "The service date does not match the selected claim.";
+        return;
+      }
       for (const k of amounts) {
         const value = el(k).value.trim();
         if (!value) continue;
@@ -823,6 +922,7 @@
         if (!file) return;
         const token = reading;
         const hint = el(stage + "Hint");
+        setClaims(stage, []);
         hint.textContent = "Reading in your browser…";
         for (const k of Object.keys(labelsForAmount)) el(stage + k).value = "";
         el("reviewed").checked = false;
@@ -859,11 +959,13 @@
           const doc = await task.promise;
           if (doc.numPages > 60) throw Error();
           const found = { Paid: [], Share: [] };
+          const rows = [];
           for (let page = 1; page <= doc.numPages; page++) {
             if (token !== reading) return;
             const sheet = await doc.getPage(page);
             const content = await sheet.getTextContent();
             const text = content.items.map((x) => x.str || "").join(" ");
+            rows.push(...tableClaims(text, page));
             for (const [k, re] of Object.entries(labelsForAmount)) {
               for (const match of text.matchAll(re))
                 found[k].push({ page, amount: match[1].replaceAll(",", "") });
@@ -871,6 +973,13 @@
           }
           if (token !== reading) return;
           fingerprints.set(stage, digest);
+          if (rows.length) {
+            setClaims(stage, rows);
+            hint.textContent =
+              rows.length +
+              " recognized claim rows. Select one and verify the service, provider and amounts. Matching dates alone cannot identify a claim.";
+            return;
+          }
           const results = [];
           for (const [k, items] of Object.entries(found)) {
             const label = k === "Paid" ? "Plan paid" : "Your share";

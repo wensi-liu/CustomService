@@ -110,6 +110,38 @@ test(
     await page.click("#aetnaOpen");
     assert.equal(await page.inputValue("#bill"), "800.12");
     await page.click("#closeEob");
+    await page.click("#aetnaOpen");
+    for (const [stage, date] of [
+      ["original", "1/5/25"],
+      ["new", "2/5/25"],
+    ]) {
+      const table = await PDFDocument.create();
+      const pageOne = table.addPage();
+      for (let i = 0; i < 2; i++) {
+        pageOne.drawText(
+          "Claim ID: SAMPLE" +
+            i +
+            " Received 3/10/25 Amount billed Your share " +
+            date,
+          { y: 700 - i * 150, size: 10 },
+        );
+        pageOne.drawText(
+          "Totals: 100.00 70.00 0.00 0.00 70.00 60.00 10.00 $10.00",
+          { y: 675 - i * 150, size: 10 },
+        );
+      }
+      await page.setInputFiles("#" + stage + "Pdf", {
+        name: "sample.pdf",
+        mimeType: "application/pdf",
+        buffer: Buffer.from(await table.save()),
+      });
+      await page.selectOption("#" + stage + "Claim", "1");
+      assert.equal(await page.inputValue("#" + stage + "Paid"), "60.00");
+    }
+    await page.check("#reviewed");
+    assert.match(await page.innerText("#aetnaDiff"), /different service dates/);
+    assert.ok(await page.isDisabled("#saveEob"));
+    await page.click("#closeEob");
     const password = "synthetic-test-passphrase";
     await page.click("#manageProfile");
     await page.fill("#pf-name", "Olive Tester");
