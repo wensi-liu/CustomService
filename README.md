@@ -23,7 +23,9 @@ Use synthetic answers only. This test streams audio to Twilio and OpenAI. Keep t
 
 ## Offline tests
 
-With port 43210 free, run `npm run check` and `npm test`. Browser tests use installed Google Chrome on macOS, or `npx playwright install chromium` on Linux. The test server receives no provider credentials. Local WebSocket doubles exercise the audio path.
+With port 43210 free, run `npm run check` and `npm test`. The check runs TypeScript over the server, `tsc --checkJs` over the dashboard script in `client.js`, and `prettier --check` over the repository. Browser tests use installed Google Chrome on macOS, or `npx playwright install chromium` on Linux and in CI. The test server receives no provider credentials. Local WebSocket doubles exercise the audio path.
+
+Two tests are opt-in because of their side effects. `KEYCHAIN_TEST=1 node --test storage.test.ts` writes and deletes a uniquely named login Keychain item to exercise the key path, and `REAL_HOLD_TEST=1 node --test verification.test.ts` waits a real minute instead of advancing a mock clock. CI runs the Keychain test on macOS.
 
 ## Rehearse a follow-up
 
@@ -44,7 +46,9 @@ At over 8,000 characters or with known transcript gaps, dialing pauses. Open **R
 
 In **Conversation history**, expand a call and **Context audit** for the frozen case memory before and after the attempt and all checkpoint revisions. Earlier calls may lack snapshots. New snapshots are encrypted in each call's context.json.enc. Changing a note or excluding a summary leaves historical copies intact. Realtime must acknowledge the complete instructions before dialing. This cannot guarantee accurate transcription, correct interpretation or recall. Redaction can miss private details or mask references. Use synthetic data only.
 
-Estimates combine completed Realtime response usage and connected stream duration rounded to started minutes. The pilot assumes $0.0184 per minute and Mini audio input/output at $10/$20 per million tokens, text at $0.60/$2.40. Estimates exclude transcription, taxes and discounts. Incomplete responses can be missing. Provider invoices remain authoritative.
+Estimates combine completed Realtime response usage and connected stream duration rounded to started minutes. Each attempt records the model it used and a copy of that model's rate card, so a later price change never rewrites an old estimate. The pilot card is $0.0184 per minute with Mini audio input/output at $10/$20 per million tokens and text at $0.60/$2.40. A model without a verified card cannot be dialed. Estimates exclude transcription, taxes and discounts. Incomplete responses can be missing. Provider invoices remain authoritative.
+
+Each attempt also records reply latency, measured from the end of your turn to the first audio sent back, shown as an average and a slowest reply in Conversation history. Waits over 15 seconds are left out as unrepresentative. During a paid call the last minute shows a hard-stop warning; at the cap the call ends and the partial history is kept.
 
 ## Private rehearsal profile
 

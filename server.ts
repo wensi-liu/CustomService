@@ -152,7 +152,14 @@ createServer(async (req, res) => {
     res
       .writeHead(result.code, { "Content-Type": "application/json" })
       .end(JSON.stringify(result));
-  } catch {
+  } catch (e) {
+    // Route and error class only. Bodies and error text can quote case data.
+    console.warn(
+      "Request failed:",
+      req.method,
+      req.url,
+      e instanceof Error ? e.name : "unknown error",
+    );
     res.writeHead(400).end("{}");
   }
 }).listen(port, "127.0.0.1", () => {

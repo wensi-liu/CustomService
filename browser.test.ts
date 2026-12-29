@@ -27,8 +27,11 @@ test(
     ]);
     const key = line.toString().match(/[a-f0-9]{48}/)?.[0];
     assert.ok(key);
+    // Installed Chrome locally on macOS; the bundled build everywhere in CI.
     const browser = await chromium.launch(
-      process.platform === "darwin" ? { channel: "chrome" } : {},
+      process.platform === "darwin" && !process.env.CI
+        ? { channel: "chrome" }
+        : {},
     );
     t.after(() => browser.close());
     const page = await browser.newPage();

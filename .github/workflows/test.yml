@@ -18,3 +18,19 @@ jobs:
         run: |
           export PATH="$(dirname "$(which node)"):$PATH"
           sudo unshare --net bash -c 'ip link set lo up && exec sudo -u "$1" env PATH="$2" HOME="$3" npm test' _ "$(whoami)" "$PATH" "$HOME"
+  macos:
+    # Covers the login Keychain path, which cannot run on Linux. There is no
+    # network namespace here, so this job relies on absent provider
+    # credentials and local doubles rather than on blocked egress.
+    runs-on: macos-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+          cache: npm
+      - run: npm ci --ignore-scripts
+      - run: npx playwright install chromium
+      - run: npm test
+        env:
+          KEYCHAIN_TEST: "1"
