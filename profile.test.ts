@@ -99,12 +99,18 @@ test("only permitted values reach session and only field names persist", async (
   assert.equal((await start()).code, 201);
   const ai: any[] = [];
   const journal = calls.journal!;
-  bridge(
+  const session = bridge(
     "test",
     (m) => ai.push(m),
     () => {},
     journal,
   );
+  assert.doesNotMatch(JSON.stringify(ai), /Synthetic Olive/);
+  session.ai({
+    type: "conversation.item.input_audio_transcription.completed",
+    item_id: "verify",
+    transcript: "Can you verify your name?",
+  });
   assert.match(JSON.stringify(ai), /Synthetic Olive/);
   assert.doesNotMatch(JSON.stringify(ai), /1985|3456|ABC12|W23/);
   journal.turn(

@@ -38,7 +38,11 @@ export function connect(
           (x) => openai.send(JSON.stringify(x)),
           (x) => phone.send(JSON.stringify(x)),
           calls.journal,
-          calls.journal?.call.navigation ? finish : undefined,
+          calls.journal?.call.navigation ||
+            (calls.journal?.allowed &&
+              Object.keys(calls.journal.identity).length)
+            ? finish
+            : undefined,
         );
       });
       openai.on("message", (raw) => {
