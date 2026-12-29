@@ -35,6 +35,17 @@ export async function desk(
       return { code: 403 };
     }
   }
+  if (path === "/track" || path === "/attachment") {
+    if (calls.path) return { code: 409 };
+    try {
+      if (path === "/attachment")
+        return { code: 200, file: db.attachment(id, String(data.item)) };
+      db.track(id, data, profile?.filter());
+      return { code: 200 };
+    } catch {
+      return { code: 400 };
+    }
+  }
   if (path === "/aetna") {
     if (calls.path) return { code: 409 };
     if (data.reviewed !== true) return { code: 400 };

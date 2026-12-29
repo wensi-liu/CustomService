@@ -206,3 +206,120 @@ test("phone estimate counts started minutes, text and audio and distinguishes mi
   empty.finish("Dial failed");
   assert.equal(empty.call.estimate.openai, null);
 });
+
+test("case review survives restart and only selected summaries reach phone memory", (t) => {
+  const { root, key, db } = fixture(t);
+  const a = db.create("Example"),
+    b = db.create("Other");
+  const input = {
+    version: 0,
+    status: "Waiting",
+    due: "2027-03-01",
+    next: "Check reply",
+    disputed: "45.01",
+    recovered: "10",
+    entry: {
+      kind: "Receipt",
+      date: "2026-11-01",
+      text: "Private credit",
+      share: false,
+      file: Buffer.from("%PDF-1.7 synthetic").toString("base64"),
+    },
+  };
+  db.track(a.id, input);
+  const restored = new History(root, key);
+  const c = restored.get(a.id),
+    item = c.tracker!.entries[0];
+  assert.equal(c.tracker!.disputed, 4501);
+  assert.equal(c.tracker!.recovered, 1000);
+  assert.doesNotMatch(c.context, /Private credit|Check reply/);
+  assert.equal(restored.attachment(a.id, item.id), input.entry.file);
+  assert.throws(() => restored.attachment(b.id, item.id));
+  assert.throws(() => restored.track(a.id, input));
+  restored.track(a.id, {
+    ...input,
+    version: 1,
+    entry: {
+      kind: "Message",
+      date: "2026-11-10",
+      text: "Reply R42",
+      share: true,
+    },
+  });
+  const log = restored.begin(a.id, "phone", true);
+  assert.match(log.memory, /Reply R42/);
+  assert.doesNotMatch(log.memory, /Private credit|PDF/);
+  log.turn("1", "Billing", "Reference B123");
+  log.finish("Done");
+  assert.match(restored.get(a.id).context, /B123/);
+  assert.equal(restored.get(b.id).context, "");
+  assert.ok(
+    !readFileSync(join(root, a.id, "case.json.enc")).includes("Private credit"),
+  );
+  restored.track(a.id, {
+    ...input,
+    version: 2,
+    entry: undefined,
+    remove: item.id,
+  });
+  assert.throws(() => restored.attachment(a.id, item.id));
+});
+test("reject malformed case changes before writing", (t) => {
+  const { db } = fixture(t),
+    c = db.create("Sample");
+  const input = {
+    version: 0,
+    status: "Open",
+    due: "",
+    next: "",
+    disputed: "10",
+    recovered: "0",
+  };
+  for (const change of [
+    { due: "2027-02-29" },
+    { recovered: "11" },
+    { disputed: "1.234" },
+    { status: "unknown" },
+    {
+      entry: {
+        kind: "Bill",
+        date: "2026-01-01",
+        text: "x",
+        share: true,
+        file: "bad",
+      },
+    },
+  ]) {
+    assert.throws(() => db.track(c.id, { ...input, ...change }));
+  }
+  assert.equal(db.get(c.id).tracker, undefined);
+});
+
+test("owner can withdraw a summary without losing the source or private follow-up", (t) => {
+  const { db } = fixture(t),
+    c = db.create("Example");
+  db.track(c.id, {
+    version: 0,
+    status: "Waiting",
+    due: "2027-01-01",
+    next: "Verify records",
+    disputed: "100",
+    recovered: "20",
+    entry: {
+      kind: "Claim",
+      text: "Claim REF",
+      date: "2026-11-01",
+      share: true,
+    },
+  });
+  const before = db.get(c.id);
+  const item = before.tracker!.entries[0].id;
+  assert.match(before.context, /Claim REF/);
+  db.track(c.id, { version: 1, item, share: false });
+  const after = db.get(c.id);
+  assert.equal(after.context, "");
+  assert.equal(after.tracker!.entries[0].text, "Claim REF");
+  assert.equal(after.tracker!.next, "Verify records");
+  assert.equal(after.tracker!.status, "Waiting");
+  assert.throws(() => db.track(c.id, { version: 1, item, share: true }));
+});

@@ -222,6 +222,46 @@
       background: white;
       color: #993d32;
     }
+
+    #overview {
+      background: #eef7f3;
+      padding: 16px;
+      border-radius: 16px;
+      overflow-wrap: anywhere;
+    }
+    #overview progress {
+      display: block;
+      width: 100%;
+      accent-color: #126854;
+      margin: 8px 0;
+    }
+    #timeline {
+      max-height: 340px;
+      overflow: auto;
+      overflow-wrap: anywhere;
+    }
+    #caseForm select,
+    #caseForm input:not([type="checkbox"]) {
+      display: block;
+      width: 100%;
+      min-width: 0;
+      font: inherit;
+      border: 1px solid #899e98;
+      padding: 10px;
+      border-radius: 10px;
+    }
+    #caseForm .pair {
+      display: grid;
+      grid-template-columns: repeat(auto-fit, minmax(min(180px, 100%), 1fr));
+      gap: 12px;
+    }
+    #caseForm label {
+      min-width: 0;
+    }
+    #trackError,
+    .late {
+      color: #993817;
+    }
   </style>
   <main>
     <header>CALL DESK &nbsp; / &nbsp; PERSONAL TEST LINE</header>
@@ -259,6 +299,15 @@
           /><button id="create">Create case</button>
         </div>
         <div class="panel">
+          <div class="row">
+            <h2>Case overview</h2>
+            <button id="editCase">Update case</button>
+          </div>
+          <div id="overview" aria-live="polite"></div>
+          <h3>Timeline &amp; documents</h3>
+          <div id="timeline"></div>
+        </div>
+        <div class="panel">
           <h2>Aetna · Employer plan</h2>
           <p class="muted">
             Choose Member on Aetna’s site. Find the claim by service date and
@@ -280,8 +329,9 @@
         <div class="panel">
           <h2>Phone memory</h2>
           <p class="muted">
-            Review the notes and previous billing replies below. This is the
-            context sent on your next phone test. Simulations stay separate.
+            Review selected summaries, notes and previous billing replies below.
+            This is the context sent on your next phone test. Simulations stay
+            separate.
           </p>
           <aside id="brief"></aside>
           <p>
@@ -357,6 +407,90 @@
       <div role="alert" id="error"></div>
     </article>
   </main>
+
+  <dialog id="caseDialog" aria-labelledby="caseTitle">
+    <form id="caseForm">
+      <h2 id="caseTitle">Update case</h2>
+      <p class="muted">
+        Synthetic data only. Entries and files are encrypted on this Mac. Dates
+        are reminders here only.
+      </p>
+      <div class="pair">
+        <label
+          >Status<select id="phase">
+            <option>Open</option>
+            <option>Waiting</option>
+            <option>Review</option>
+            <option>Resolved</option>
+          </select></label
+        >
+        <label>Follow up by<input type="date" id="due" /></label>
+        <label
+          >Disputed ($)<input
+            id="disputed"
+            type="number"
+            min="0"
+            max="99999999.99"
+            step=".01"
+            required
+        /></label>
+        <label
+          >Recovered ($)<input
+            id="recovered"
+            type="number"
+            min="0"
+            step=".01"
+            required
+        /></label>
+      </div>
+      <label
+        >Next action<input
+          id="nextAction"
+          maxlength="300"
+          placeholder="Check for a written reply"
+      /></label>
+      <fieldset>
+        <legend>Add a timeline entry (optional)</legend>
+        <div class="pair">
+          <label
+            >Type<select id="kind">
+              <option>Message</option>
+              <option>Bill</option>
+              <option>EOB</option>
+              <option>Receipt</option>
+              <option>Claim</option>
+              <option>Action</option>
+            </select></label
+          >
+          <label>Event date<input type="date" id="eventDate" required /></label>
+        </div>
+        <label
+          >Summary<textarea
+            id="entryText"
+            maxlength="600"
+            placeholder="Record the source, key facts and unresolved questions"
+          ></textarea>
+        </label>
+        <label
+          >Optional PDF, PNG or JPEG · 15 MB maximum<input
+            type="file"
+            id="evidence"
+            accept=".pdf,.png,.jpg,.jpeg"
+        /></label>
+        <label
+          ><input type="checkbox" id="useSummary" /> Include this summary in
+          phone memory</label
+        >
+        <p class="muted">
+          Attachments stay local. Review the resulting memory before every phone
+          test.
+        </p>
+      </fieldset>
+      <p role="alert" id="trackError"></p>
+      <button id="saveCase">Save update</button>
+      <button id="cancelCase" class="light" type="button">Cancel</button>
+    </form>
+  </dialog>
   <dialog id="profileDialog" aria-labelledby="profileTitle">
     <div class="row">
       <h2 id="profileTitle">Private rehearsal profile</h2>
@@ -1007,17 +1141,219 @@
         }
       };
     }
+
+    function today(d = new Date()) {
+      return new Date(d.getTime() - d.getTimezoneOffset() * 60000)
+        .toISOString()
+        .slice(0, 10);
+    }
+    function drawCase() {
+      const c = current(),
+        t = c.tracker,
+        box = el("overview"),
+        timeline = el("timeline");
+      const money = (cents) => "$" + (cents / 100).toFixed(2);
+      box.replaceChildren(node("strong", t?.status ?? "Open"));
+      if (t?.due && t.status !== "Resolved") {
+        const late = t.due < today();
+        box.append(
+          node(
+            "span",
+            " · " +
+              (late
+                ? "Overdue"
+                : t.due === today()
+                  ? "Due today"
+                  : "Follow up") +
+              " · " +
+              t.due,
+            late ? "late" : "",
+          ),
+        );
+      }
+      if (t?.disputed) {
+        const bar = node("progress", "");
+        bar.max = t.disputed;
+        bar.value = t.recovered;
+        bar.setAttribute("aria-label", "Recovery progress");
+        box.append(
+          bar,
+          node(
+            "div",
+            money(t.recovered) +
+              " recovered of " +
+              money(t.disputed) +
+              " · " +
+              money(t.disputed - t.recovered) +
+              " remaining",
+          ),
+        );
+      }
+      box.append(node("div", t?.next || "No next action recorded", "muted"));
+      timeline.replaceChildren();
+      const events = (t?.entries ?? []).map((e) => ({
+        date: e.date,
+        entry: e,
+      }));
+      for (const call of c.calls)
+        events.push({ date: today(new Date(call.started)), call });
+      events.sort((a, b) => b.date.localeCompare(a.date));
+      if (!events.length)
+        timeline.append(
+          node(
+            "p",
+            "Add a message, claim or document with Update case.",
+            "muted",
+          ),
+        );
+      for (const { date, entry: e, call } of events) {
+        const row = node("div", "", "turn");
+        timeline.append(row);
+        if (call) {
+          row.append(
+            node("span", date + " · " + call.mode + " · " + call.status),
+          );
+          continue;
+        }
+        row.append(
+          node(
+            "span",
+            date +
+              " · " +
+              e.kind +
+              (e.share ? " · Selected for phone memory" : " · Private"),
+          ),
+          node("div", e.text),
+        );
+        if (e.extension) {
+          const download = node(
+            "button",
+            "Download " + e.extension.toUpperCase(),
+            "light download",
+          );
+          download.onclick = action(async () => {
+            const { file } = await api("/attachment", { id: c.id, item: e.id });
+            const bytes = Uint8Array.from(atob(file), (ch) => ch.charCodeAt(0));
+            const link = document.createElement("a");
+            link.href = URL.createObjectURL(
+              new Blob([bytes], { type: "application/octet-stream" }),
+            );
+            link.download = e.kind + "." + e.extension;
+            link.click();
+            setTimeout(() => URL.revokeObjectURL(link.href), 30000);
+          });
+          row.append(download);
+        }
+        const toggle = node(
+          "button",
+          e.share ? "Exclude from memory" : "Include in memory",
+          "light toggle",
+        );
+        toggle.disabled = active;
+        toggle.onclick = action(async () => {
+          await api("/track", {
+            id: c.id,
+            version: t.version,
+            item: e.id,
+            share: !e.share,
+          });
+          await refresh(c.id);
+        });
+        row.append(toggle);
+        const remove = node("button", "Remove", "light");
+        remove.disabled = active;
+        remove.onclick = action(async () => {
+          if (
+            !confirm(
+              "Remove this entry and any attached file? Previous calls remain in history.",
+            )
+          )
+            return;
+          await api("/track", { id: c.id, version: t.version, remove: e.id });
+          await refresh(c.id);
+        });
+        row.append(remove);
+      }
+    }
+    el("editCase").onclick = () => {
+      const t = current().tracker;
+      el("caseForm").reset();
+      el("caseTitle").textContent = "Update " + current().name;
+      el("trackError").textContent = "";
+      el("phase").value = t?.status ?? "Open";
+      el("due").value = t?.due ?? "";
+      el("nextAction").value = t?.next ?? "";
+      for (const field of ["disputed", "recovered"])
+        el(field).value = ((t?.[field] ?? 0) / 100).toFixed(2);
+      el("eventDate").value = today();
+      el("caseDialog").showModal();
+    };
+    el("caseDialog").onclose = () => el("caseForm").reset();
+    el("cancelCase").onclick = () => el("caseDialog").close();
+    el("caseForm").onsubmit = async (event) => {
+      event.preventDefault();
+      const c = current();
+      const file = el("evidence").files[0],
+        text = el("entryText").value.trim(),
+        share = el("useSummary").checked;
+      const data = {
+        id: c.id,
+        version: c.tracker?.version ?? 0,
+        status: el("phase").value,
+        due: el("due").value,
+        next: el("nextAction").value,
+        disputed: el("disputed").value,
+        recovered: el("recovered").value,
+      };
+      el("saveCase").disabled = true;
+      try {
+        if (+data.recovered > +data.disputed)
+          throw Error("Recovered amount exceeds the disputed amount.");
+        if ((file || share) && !text)
+          throw Error("Add a summary for this entry.");
+        if (text)
+          data.entry = {
+            kind: el("kind").value,
+            date: el("eventDate").value,
+            text,
+            share,
+          };
+        if (file) {
+          if (file.size > 15 * 1024 * 1024)
+            throw Error("Choose a file up to 15 MB.");
+          data.entry.file = await new Promise((resolve, reject) => {
+            const reader = new FileReader();
+            reader.onload = () => resolve(reader.result.split(",")[1]);
+            reader.onerror = () => reject(Error("Could not read this file."));
+            reader.readAsDataURL(file);
+          });
+        }
+        await api("/track", data);
+        await refresh(c.id);
+        el("caseDialog").close();
+      } catch (error) {
+        el("trackError").textContent = error.message;
+      } finally {
+        el("saveCase").disabled = false;
+      }
+    };
     function choose(id) {
       if (id !== selected) {
         el("all").checked = false;
         el("search").value = "";
       }
+      const draft =
+        selected === id && el("note").dataset.saved !== el("note").value
+          ? el("note").value
+          : undefined;
       selected = id;
+      drawCase();
       eobStatus();
       resetSharing();
       el("cases").value = id;
       el("brief").textContent = current().context || "No phone history yet.";
-      el("note").value = current().note;
+      el("note").value = draft ?? current().note;
+      el("note").dataset.saved = current().note;
       el("delete").disabled = active;
       el("consent").checked = false;
       render();
@@ -1052,7 +1388,10 @@
       await refresh(r.id);
     });
     el("save").onclick = action(async () => {
-      await api("/note", { id: selected, note: el("note").value });
+      const note = el("note").value;
+      const id = selected;
+      await api("/note", { id, note });
+      if (id === selected) el("note").dataset.saved = note;
       await refresh();
     });
     el("delete").onclick = action(async () => {
@@ -1114,6 +1453,7 @@
           "simulate",
           "new",
           "manageProfile",
+          "editCase",
           "aetnaOpen",
           "recipient",
           "create",
@@ -1365,7 +1705,8 @@
           fields.map((f) => labels[f]).join(", ") +
           ". The assistant can speak these details. Transcript " +
           (el("consent").checked ? "on" : "off") +
-          ".";
+          ".\n\nPhone memory\n" +
+          el("brief").textContent;
         el("approvalError").textContent = "";
         el("approval").showModal();
         return;
@@ -1377,7 +1718,9 @@
             "? " +
             el("quote").textContent +
             " · Transcript " +
-            (el("consent").checked ? "on" : "off"),
+            (el("consent").checked ? "on" : "off") +
+            "\n\nPhone memory\n" +
+            el("brief").textContent,
         )
       ) {
         el("dial").disabled = true;

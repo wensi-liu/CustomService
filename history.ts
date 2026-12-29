@@ -1,3 +1,4 @@
+import { brief, revision, type Tracker } from "./tracker.ts";
 import type { Figures } from "./aetna.ts";
 import type { Snapshot } from "./profile.ts";
 import {
@@ -60,6 +61,7 @@ type Attempt = {
   };
 };
 type Case = {
+  tracker?: Tracker;
   aetna?: Figures;
   id: string;
   name: string;
@@ -116,23 +118,49 @@ export class History {
     writeFileSync(tmp, encrypted, { flag: "wx", mode: 0o600, flush: true });
     renameSync(tmp, dest);
   }
-  get(id: string): Case {
+  private read(id: string, name: string) {
     const folder = this.file(id);
     if (!lstatSync(folder).isDirectory()) throw Error("Invalid case");
-    const data = readFileSync(join(folder, "case.json.enc"));
+    const data = readFileSync(join(folder, name));
     const decipher = createDecipheriv(
       "aes-256-gcm",
       this.key,
       data.subarray(0, 12),
     );
-    decipher.setAAD(Buffer.from(id + "/case.json.enc"));
+    decipher.setAAD(Buffer.from(id + "/" + name));
     decipher.setAuthTag(data.subarray(-16));
-    return JSON.parse(
-      Buffer.concat([
-        decipher.update(data.subarray(12, -16)),
-        decipher.final(),
-      ]).toString(),
+    return Buffer.concat([
+      decipher.update(data.subarray(12, -16)),
+      decipher.final(),
+    ]).toString();
+  }
+  get(id: string): Case {
+    return JSON.parse(this.read(id, "case.json.enc"));
+  }
+  attachment(id: string, item: string) {
+    const c = this.get(id);
+    if (!c.tracker?.entries.some((e) => e.id === item && e.extension))
+      throw Error("Unknown attachment");
+    return this.read(id, "documents/" + item + ".enc");
+  }
+  track(
+    id: string,
+    data: Record<string, unknown>,
+    filter: (s: string) => string = (s) => s,
+  ) {
+    const c = this.get(id);
+    const { tracker, upload } = revision(c.tracker, data, (s) =>
+      redact(filter(s)),
     );
+    c.tracker = tracker;
+    const folder = join(this.file(id), "documents");
+    if (upload) {
+      directory(folder);
+      this.write(id, "documents/" + upload.id + ".enc", upload.file);
+    }
+    this.save(c);
+    if (typeof data.remove === "string")
+      rmSync(join(folder, data.remove + ".enc"), { force: true });
   }
   list() {
     return readdirSync(this.root)
@@ -241,6 +269,7 @@ export class History {
       );
     c.context = [
       c.note && "Owner notes (corrections take priority): " + c.note,
+      brief(c.tracker),
       ...references,
       ...recent,
     ]
