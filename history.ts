@@ -41,6 +41,7 @@ type Mode = "phone" | "simulation";
 type Attempt = {
   id: string;
   mode: Mode;
+  navigation?: string[];
   approvedFields: string[];
   started: number;
   updated: number;
@@ -319,6 +320,14 @@ export class Journal {
       : (this.c.calls.find(
           (x) => x.mode === "simulation" && x.ended && x.summary,
         )?.summary ?? "");
+  }
+  navigate(event: string) {
+    if (this.call.ended || !this.allowed) return;
+    const events = (this.call.navigation ??= []);
+    if (events.at(-1) !== event) {
+      events.push(event);
+      this.checkpoint();
+    }
   }
   checkpoint() {
     if (!this.call.ended) this.db.save(this.c, this.call);

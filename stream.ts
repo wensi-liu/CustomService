@@ -26,6 +26,7 @@ export function connect(
       const openai = (ai = open());
       calls.closeStream = () => {
         clearTimeout(timeout);
+        session?.close();
         phone.close();
         openai.close();
       };
@@ -37,6 +38,7 @@ export function connect(
           (x) => openai.send(JSON.stringify(x)),
           (x) => phone.send(JSON.stringify(x)),
           calls.journal,
+          calls.journal?.call.navigation ? finish : undefined,
         );
       });
       openai.on("message", (raw) => {

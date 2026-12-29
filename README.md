@@ -67,3 +67,18 @@ Choose **Update case**. Enter synthetic disputed and recovered amounts, status, 
 Add a dated bill, EOB, receipt, claim, message or action with a short summary. Attach one synthetic PDF, JPEG or PNG up to 15 MB per entry. The timeline supports up to 200 entries plus call history. Files are stored separately under the encrypted case's documents folder with random names. Downloaded copies are ordinary unencrypted files. Removing an entry deletes its stored attachment and leaves earlier calls intact. The Aetna comparison dialog remains separate and never saves its source PDFs.
 
 The dashboard, attachments and summaries are private by default. **Include in memory** makes the summary eligible for future owner-phone tests until you exclude it. The desk automatically composes the phone brief from saved corrections, selected summaries in newest-added order (up to 1,400 characters), and prior phone history (4,000 characters total). Check **Phone memory** before confirming. Files are never read into the model. New evidence requires a manual summary. Excluding a summary cannot retract earlier disclosures or remove mentions from transcripts or notes.
+
+## Rehearse a phone menu
+
+Select **Rehearse a billing phone menu** and **Simulate for free**. The scripted preview exercises the local menu rules, shows the key selection, waits through a simulated hold and resumes with a representative. End the preview with **End call**. The menu option resets after the attempt.
+
+For a paid test on your own verified number, enable the menu option and transcription, leave all profile fields unchecked, review memory and choose **Call my phone**. Answer and speak first. Pause between each step and watch the navigation line.
+
+1. Say “For appointments press one. For billing press two.” Listen for the keypad tone. Playback confirmation indicates that Twilio finished the tone. It cannot verify that a menu accepted the choice.
+2. Say “Please hold” and play a few seconds of music. The assistant should stay silent.
+3. Say “Billing, how may I help you?” Wait for the AI introduction. Try “Please hold” again followed by “I'm back.”
+4. End the call and expand its history to inspect the navigation events.
+
+This rehearsal uses English transcript cues. It cannot reliably identify music or distinguish a recorded greeting from a person. Hold audio still streams and incurs usage charges. The five-minute call cap includes hold time. There is a 30-second menu timeout, two failed attempts and a maximum of five key presses. The local parser accepts complete single-digit options for billing, claims and representatives in that order of preference. It rejects unfamiliar options, numeric sequences and payment prompts. Keypad access ends once a representative is detected. Transcription can mishear prompts. Use only fictional information.
+
+The bridge uses [Twilio bidirectional DTMF messages](https://www.twilio.com/docs/voice/media-streams/websocket-messages#send-a-dtmf-message) and [manual Realtime response creation](https://developers.openai.com/api/docs/guides/realtime-conversations). Regular tests still greet immediately.

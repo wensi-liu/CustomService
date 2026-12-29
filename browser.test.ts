@@ -246,5 +246,14 @@ test(
     await page.waitForSelector("#profileDialog", { state: "hidden" });
     assert.equal(await page.locator("#share-name").count(), 0);
     assert.equal(await page.locator("#cases option").count(), 2);
+    await page.check("#menuMode");
+    await page.click("#simulate");
+    await page
+      .locator("#menuStatus")
+      .filter({ hasText: /Key 2.*On hold.*Representative/ })
+      .waitFor({ timeout: 10000 });
+    await page.click("#stop");
+    await page.locator("#status").filter({ hasText: "Ended" }).waitFor();
+    assert.equal(await page.isChecked("#menuMode"), false);
   },
 );

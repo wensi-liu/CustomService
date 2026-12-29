@@ -374,6 +374,18 @@
             >Use only your own phone. No audio files are stored. Input
             transcription costs extra.</small
           >
+          <label class="row"
+            ><input type="checkbox" id="menuMode" />Rehearse a billing phone
+            menu</label
+          >
+          <small
+            >Free simulation walks through a sample menu. For a phone test,
+            enable transcription and leave profile fields unchecked. Say “For
+            billing press two”, then “Please hold”, then “Billing, how may I
+            help you?” Pause between prompts. The assistant waits for your
+            greeting before speaking.</small
+          >
+          <p id="menuStatus" role="status"></p>
           <button id="simulate">Simulate for free</button>
           <button disabled id="dial">Call my phone</button>
           <button disabled id="stop">End call</button>
@@ -707,6 +719,8 @@
             "muted",
           ),
         );
+        if (x.navigation)
+          d.append(node("p", x.navigation.join(" → "), "muted"));
         if (x.approvedFields?.length)
           d.append(
             node(
@@ -1356,6 +1370,7 @@
       el("note").dataset.saved = current().note;
       el("delete").disabled = active;
       el("consent").checked = false;
+      el("menuMode").checked = false;
       render();
     }
     async function refresh(id = selected) {
@@ -1417,6 +1432,7 @@
         const s = await api(path, {
           id: selected,
           ticket,
+          menu: el("menuMode").checked,
           consent: el("consent").checked,
           confirm: path === "/confirm-test",
           context: current()?.context,
@@ -1439,6 +1455,9 @@
           }
         }
         const last = current()?.calls[0];
+        el("menuStatus").textContent = active
+          ? (last?.navigation?.join(" → ") ?? "")
+          : "";
         el("script").textContent =
           s.status === "Simulating"
             ? last?.turns.at(-1)?.text || "Dialing the test line…"
@@ -1450,6 +1469,7 @@
             " · 5 min limit · estimated $0.17 for 5 min plus context and fees"
           : "Paid calls disabled. See setup in README.md.";
         for (const id of [
+          "menuMode",
           "simulate",
           "new",
           "manageProfile",
@@ -1687,6 +1707,12 @@
       const fields = [
         ...el("shareFields").querySelectorAll("input:checked"),
       ].map((x) => x.value);
+      if (el("menuMode").checked && (!el("consent").checked || fields.length)) {
+        alert(
+          "For keypad navigation, enable transcription and uncheck all profile fields.",
+        );
+        return;
+      }
       if (fields.length) {
         review = {
           id: selected,
@@ -1717,6 +1743,9 @@
             current().name +
             "? " +
             el("quote").textContent +
+            (el("menuMode").checked
+              ? " · Automatic billing keypad enabled · Up to five single digits"
+              : "") +
             " · Transcript " +
             (el("consent").checked ? "on" : "off") +
             "\n\nPhone memory\n" +
