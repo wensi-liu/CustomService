@@ -1,3 +1,4 @@
+import type { Snapshot } from "./profile.ts";
 import {
   randomUUID,
   randomBytes,
@@ -38,6 +39,7 @@ type Mode = "phone" | "simulation";
 type Attempt = {
   id: string;
   mode: Mode;
+  approvedFields: string[];
   started: number;
   updated: number;
   estimate: { twilio: number | null; openai: number | null };
@@ -157,11 +159,12 @@ export class History {
     c.note = redact(note).slice(0, 1200);
     this.save(c);
   }
-  begin(id: string, mode: Mode, consent: boolean) {
+  begin(id: string, mode: Mode, consent: boolean, snapshot?: Snapshot) {
     const c = this.get(id);
     const call: Attempt = {
       id: randomUUID(),
       mode,
+      approvedFields: Object.keys(snapshot?.fields ?? {}),
       started: Date.now(),
       updated: Date.now(),
       estimate: { twilio: null, openai: null },
@@ -180,7 +183,7 @@ export class History {
     };
     c.calls.unshift(call);
     this.save(c, call);
-    return new Journal(this, c, call, consent);
+    return new Journal(this, c, call, consent, snapshot);
   }
   // The authenticated case snapshot is authoritative. Derived files are scoped to the attempt.
   save(c: Case, call?: Attempt, status?: string) {
@@ -263,7 +266,17 @@ export class Journal {
   allowed: boolean;
   seen = new Set<string>();
   times = new Map<string, number>();
-  constructor(db: History, c: Case, call: Attempt, allowed: boolean) {
+  identity: Record<string, string>;
+  filter: (s: string) => string;
+  constructor(
+    db: History,
+    c: Case,
+    call: Attempt,
+    allowed: boolean,
+    snapshot?: Snapshot,
+  ) {
+    this.identity = snapshot?.fields ?? {};
+    this.filter = snapshot?.scrub ?? ((s) => s);
     this.db = db;
     this.c = c;
     this.call = call;
@@ -271,7 +284,7 @@ export class Journal {
   }
   get memory() {
     return this.call.mode === "phone"
-      ? this.c.context
+      ? this.filter(this.c.context)
       : (this.c.calls.find(
           (x) => x.mode === "simulation" && x.ended && x.summary,
         )?.summary ?? "");
@@ -305,7 +318,7 @@ export class Journal {
     this.call.turns.push({
       id,
       speaker,
-      text: redact(text),
+      text: redact(this.filter(text)),
       at: this.times.get(id)!,
     });
     this.call.turns.sort(
@@ -337,6 +350,8 @@ export class Journal {
       )
     )
       this.gap("Missing or interrupted speech");
+    this.identity = {};
+    this.filter = (s) => s;
     this.db.save(this.c, this.call, status);
   }
 }
