@@ -1,3 +1,4 @@
+import { Menu, describe } from "./menu.ts";
 import { validatedFigures } from "./aetna.ts";
 import type { Profile, Snapshot } from "./profile.ts";
 import { control } from "./web.ts";
@@ -88,6 +89,13 @@ export async function desk(
         typeof data.consent !== "boolean")
     )
       return { code: 409 };
+    const menu = data.menu === true;
+    if (
+      menu &&
+      !simulation &&
+      (data.consent !== true || data.ticket !== undefined)
+    )
+      return { code: 409 };
     let snapshot: Snapshot = { fields: {}, scrub: filter };
     if (data.ticket !== undefined) {
       if (simulation || !profile) return { code: 403 };
@@ -104,7 +112,33 @@ export async function desk(
       simulation || data.consent === true,
       snapshot,
     ));
-    if (simulation) {
+    if (menu) log.navigate("Listening for menu");
+    if (simulation && menu) {
+      const tree = new Menu();
+      const prompts = [
+        "For appointments press one. For billing press two.",
+        "Please hold for the next available agent.",
+        "[Music]",
+        "Billing, how may I help you?",
+      ];
+      prompts.forEach((text, i) =>
+        setTimeout(
+          () => {
+            if (calls.journal !== log || log.call.ended) return;
+            log.turn("prompt" + i, "Billing", text);
+            const decision = tree.hear(text);
+            log.navigate(describe(decision));
+            if (decision === "speak")
+              log.turn(
+                "greeting",
+                "Assistant",
+                "I’m an AI assistant. Can you explain this $35 increase?",
+              );
+          },
+          (i + 1) * 1100,
+        ).unref(),
+      );
+    } else if (simulation) {
       const script = [
         log.memory.includes("H123")
           ? "I’m an AI assistant following up on reference H123. Has the credit been restored?"
