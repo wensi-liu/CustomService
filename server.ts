@@ -88,17 +88,22 @@ const navigate =
     ? oneNavigation(db, calls)
     : undefined;
 const html = readFileSync(new URL("./index.html", import.meta.url));
+const script = readFileSync(new URL("./client.js", import.meta.url));
 createServer(async (req, res) => {
   res.setHeader("Cache-Control", "no-store");
   res.setHeader(
     "Content-Security-Policy",
-    "default-src 'self'; script-src 'self' 'unsafe-inline'; worker-src 'self'; style-src 'unsafe-inline'; frame-ancestors 'none'",
+    "default-src 'self'; script-src 'self'; worker-src 'self'; style-src 'unsafe-inline'; base-uri 'none'; form-action 'none'; object-src 'none'; frame-ancestors 'none'",
   );
   if (req.headers.host !== "127.0.0.1:" + port) return res.writeHead(403).end();
   if (req.method === "GET" && req.url === "/")
     return res
       .writeHead(200, { "Content-Type": "text/html; charset=utf-8" })
       .end(html);
+  if (req.method === "GET" && req.url === "/client.js")
+    return res
+      .writeHead(200, { "Content-Type": "text/javascript; charset=utf-8" })
+      .end(script);
   if (
     req.method === "GET" &&
     ["/pdf.min.mjs", "/pdf.worker.min.mjs"].includes(req.url!)
