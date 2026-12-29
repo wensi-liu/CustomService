@@ -60,20 +60,30 @@ test("navigation streams audio to Mini without case context and waits for confir
   b.phone({ event: "mark", mark: phone[1].mark });
   answer("b", "Claims.");
   b.phone({ event: "mark", mark: phone[3].mark });
-  answer(
-    "c",
-    "Hello, I'm an AI assistant testing phone navigation. Thank you. Goodbye.",
-  );
+  b.ai({
+    type: "conversation.item.input_audio_transcription.completed",
+    item_id: "transfer",
+    transcript:
+      "Connecting you now. After speaking with the representative, please stay on the line to complete a brief survey.",
+  });
   assert.equal(stops.length, 0);
-  b.phone({ event: "mark", mark: phone[5].mark });
+  assert.equal(ai.filter((x) => x.type === "response.create").length, 1);
+  b.ai({
+    type: "conversation.item.input_audio_transcription.completed",
+    item_id: "agent",
+    transcript: "Hi, this is Jordan. How may I help you?",
+  });
+  answer("c", "Stop.");
+  assert.equal(phone.length, 4);
   assert.equal(stops.length, 1);
   log.finish(stops[0]);
-  assert.equal(db.get(log.c.id).calls[0].turns.length, 4);
+  assert.equal(db.get(log.c.id).calls[0].turns.length, 5);
   assert.equal(log.call.usage.responses, 3);
   assert.doesNotMatch(db.get(log.c.id).context, /Representative/);
 });
 test("no audio released for private or unexpected replies, model mismatch or repetition", (t) => {
   for (const text of [
+    "Hello, I'm an AI assistant testing phone navigation. Thank you. Goodbye.",
     "I'm the member.",
     "My ID is 123.",
     "I accept.",

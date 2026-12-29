@@ -386,6 +386,10 @@
             </p>
             <select id="recipient" aria-label="Rehearsal organization"></select>
             <div id="shareFields" class="row"></div>
+            <label class="row"
+              ><input type="checkbox" id="introduce" disabled />Use my approved
+              name in the opening greeting</label
+            >
           </div>
           <p id="quote"></p>
           <label class="row"
@@ -1723,6 +1727,8 @@
       account: "Hospital account",
     };
     function shareOptions() {
+      el("introduce").checked = false;
+      el("introduce").disabled = true;
       const org = profile.organizations[Number(el("recipient").value)];
       const options = [...profile.fields, ...(org?.fields || [])];
       el("shareFields").replaceChildren(
@@ -1731,6 +1737,11 @@
             box = node("input", "");
           box.type = "checkbox";
           box.id = "share-" + f;
+          if (f === "name")
+            box.onchange = () => {
+              el("introduce").disabled = !box.checked;
+              if (!box.checked) el("introduce").checked = false;
+            };
           box.value = f;
           label.append(box, " " + labels[f]);
           return label;
@@ -1920,6 +1931,7 @@
           id: selected,
           version: profile.version,
           to: ownerPhone,
+          introduce: el("introduce").checked,
           org: Number(el("recipient").value),
           fields,
         };
@@ -1931,7 +1943,10 @@
           el("quote").textContent +
           "\n\nSend to OpenAI for this call only: " +
           fields.map((f) => labels[f]).join(", ") +
-          ". The assistant can speak these details. Transcript " +
+          (review.introduce
+            ? ". The greeting will say “I’m calling on behalf of” followed by the approved name."
+            : ".") +
+          " The assistant can speak these details. Transcript " +
           (el("consent").checked ? "on" : "off") +
           ".\n\nPhone memory\n" +
           el("brief").textContent;

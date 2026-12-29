@@ -51,6 +51,7 @@ type Attempt = {
   id: string;
   mode: Mode;
   navigation?: string[];
+  introduce?: boolean;
   approvedFields: string[];
   started: number;
   updated: number;
@@ -228,6 +229,10 @@ export class History {
     const call: Attempt = {
       id: randomUUID(),
       mode,
+      introduce:
+        snapshot?.introduce === true &&
+        mode === "phone" &&
+        !!snapshot.fields.name,
       approvedFields: Object.keys(snapshot?.fields ?? {}),
       started: Date.now(),
       updated: Date.now(),

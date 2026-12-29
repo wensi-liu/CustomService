@@ -24,7 +24,11 @@ type Stored = {
   secret: string;
   verifier: string;
 };
-export type Snapshot = { fields: Fields; scrub: (text: string) => string };
+export type Snapshot = {
+  introduce?: boolean;
+  fields: Fields;
+  scrub: (text: string) => string;
+};
 type Grant = {
   ticket: string;
   to: string;
@@ -239,6 +243,8 @@ export class Profile {
       if (typeof k !== "string" || !Object.hasOwn(available, k)) throw Error();
       fields[k] = available[k];
     }
+    if (choice.introduce === true && !fields.name)
+      throw Error("Name permission required");
     const ticket = randomUUID();
     this.grant = {
       ticket,
@@ -246,7 +252,11 @@ export class Profile {
       id: choice.id,
       version: s.version,
       until: Date.now() + 60000,
-      snapshot: { fields, scrub: scrubber(s.details) },
+      snapshot: {
+        introduce: choice.introduce === true,
+        fields,
+        scrub: scrubber(s.details),
+      },
     };
     this.timer = setTimeout(() => this.clear(), 60000).unref();
     return ticket;

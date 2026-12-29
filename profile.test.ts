@@ -55,6 +55,7 @@ test("one-use permission binds case, owner number, organization and revision", (
   assert.throws(() =>
     p.review(pass, "owner", { ...choice, fields: ["member"] }),
   );
+  assert.throws(() => p.review(pass, "owner", { ...choice, introduce: true }));
   const ticket = () => p.review(pass, "owner", choice);
   assert.throws(() => p.consume(ticket(), "other", "case"));
   assert.throws(() => p.consume(ticket(), "owner", "wrong"));
@@ -85,6 +86,7 @@ test("only permitted values reach session and only field names persist", async (
     version: p.summary().version,
     org: 0,
     fields: ["name"],
+    introduce: true,
   });
   const start = () =>
     desk(
@@ -106,6 +108,18 @@ test("only permitted values reach session and only field names persist", async (
     journal,
   );
   assert.doesNotMatch(JSON.stringify(ai), /Synthetic Olive/);
+  session.ai({ type: "session.updated" });
+  assert.match(
+    ai.at(-1).response.instructions,
+    /calling on behalf of Synthetic Olive/,
+  );
+  assert.doesNotMatch(
+    ai.at(-1).response.instructions,
+    /AI assistant|I am Synthetic Olive/,
+  );
+  assert.match(ai.at(-1).response.instructions, /transcribed/);
+  session.ai({ type: "session.updated" });
+  assert.equal(ai.filter((x) => x.type === "response.create").length, 1);
   session.ai({
     type: "conversation.item.input_audio_transcription.completed",
     item_id: "verify",

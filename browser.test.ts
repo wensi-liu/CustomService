@@ -192,6 +192,12 @@ test(
     await page.click("#saveProfile");
     await page.waitForSelector("#share-name");
     assert.doesNotMatch(await page.innerText("body"), /Olive Tester|0456|H732/);
+    assert.ok(await page.isDisabled("#introduce"));
+    await page.check("#share-name");
+    await page.check("#introduce");
+    await page.uncheck("#share-name");
+    assert.ok(await page.isDisabled("#introduce"));
+    assert.equal(await page.isChecked("#introduce"), false);
     await page.check("#share-name");
     await page.click("#manageProfile");
     await page.fill("#profilePass", password);
