@@ -379,6 +379,7 @@
           </p>
           <aside aria-live="polite">
             <time id="timer"></time><strong id="status"></strong>
+            <p id="cutoff" role="alert"></p>
             <div id="script"></div>
           </aside>
           <div hidden id="sharing">
@@ -817,6 +818,20 @@
             "muted",
           ),
         );
+        if (x.latency?.count)
+          d.append(
+            node(
+              "p",
+              "Reply latency · " +
+                (x.latency.total / x.latency.count / 1000).toFixed(1) +
+                "s average over " +
+                x.latency.count +
+                " replies · " +
+                (x.latency.max / 1000).toFixed(1) +
+                "s slowest",
+              "muted",
+            ),
+          );
         const audit = node("details", "", "audit");
         audit.id = "audit-" + x.id;
         audit.open = expanded.has(audit.id);
@@ -1819,6 +1834,15 @@
         active = s.active;
         const elapsed = Math.floor((Date.now() - s.started) / 1000);
         el("timer").textContent = active ? elapsed + "s" : "";
+        const left = s.seconds - elapsed;
+        el("cutoff").textContent =
+          active && s.status !== "Simulating" && left <= 60
+            ? "Hard stop in " +
+              Math.max(0, left) +
+              "s at the " +
+              s.seconds / 60 +
+              "-minute limit. Ask for a reference now; the partial history is kept."
+            : "";
         if (!loaded || changed || path !== "/status") {
           await refresh();
           if (!active) await loadProfile();

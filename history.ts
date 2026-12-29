@@ -67,6 +67,7 @@ export type Attempt = {
   started: number;
   updated: number;
   estimate: { twilio: number | null; openai: number | null };
+  latency?: { count: number; total: number; max: number };
   connected?: number;
   ended?: number;
   status: string;
@@ -352,6 +353,7 @@ export class History {
       started: Date.now(),
       updated: Date.now(),
       estimate: { twilio: null, openai: null },
+      latency: { count: 0, total: 0, max: 0 },
       status: "In progress",
       turns: [],
       gaps: consent ? [] : ["Transcription disabled"],
@@ -503,6 +505,15 @@ export class Journal {
         [...this.times.keys()].indexOf(a.id) -
           [...this.times.keys()].indexOf(b.id),
     );
+    this.checkpoint();
+  }
+  // Operational timing only, so it is recorded with or without consent.
+  latency(ms: number) {
+    if (this.call.ended || ms < 0) return;
+    const l = (this.call.latency ??= { count: 0, total: 0, max: 0 });
+    l.count++;
+    l.total += ms;
+    l.max = Math.max(l.max, ms);
     this.checkpoint();
   }
   usage(id: string, u: any) {

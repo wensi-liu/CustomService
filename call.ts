@@ -51,7 +51,15 @@ export class Calls {
     const path = (this.path = "/media/" + randomUUID());
     this.started = Date.now();
     this.status = "Dialing";
-    this.timer = setTimeout(() => void this.stop(), seconds * 1000);
+    this.timer = setTimeout(
+      () =>
+        void this.stop(
+          "Ended at the " +
+            seconds / 60 +
+            "-minute limit. The partial history is saved.",
+        ),
+      seconds * 1000,
+    );
     try {
       if (this.preflight) {
         this.status = "Checking OpenAI access";
@@ -222,7 +230,8 @@ export function bridge(
   let item = "",
     bytes = 0,
     heard = 0,
-    seq = 0;
+    seq = 0,
+    asked: number | undefined;
   const marks = new Map<string, number>();
   const texts = new Map<string, string>();
   const done = new Set<string>(),
@@ -377,7 +386,14 @@ export function bridge(
           });
         } else ai({ type: "response.create" });
       }
+      if (e.type === "input_audio_buffer.speech_stopped") asked = Date.now();
       if (e.type === "response.output_audio.delta") {
+        // Only a reply that follows the caller's turn measures responsiveness.
+        if (asked !== undefined) {
+          const waited = Date.now() - asked;
+          asked = undefined;
+          if (waited <= 15000) log?.latency(waited);
+        }
         if (item !== e.item_id) {
           if (marks.size) log?.gap("Playback not confirmed");
           item = e.item_id;

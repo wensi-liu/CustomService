@@ -64,6 +64,39 @@ test("live turns are written per attempt and recovered after a crash", (t) => {
   assert.match(call.status, /Interrupted/);
   assert.match(restored.get(a.id).context, /Second detail/);
 });
+test("reply latency is measured from the end of the caller's speech", (t) => {
+  t.mock.timers.enable({ apis: ["Date"], now: 10000 });
+  const { db } = fixture(t);
+  const log = db.begin(db.create("Latency").id, "phone", true);
+  const b = bridge(
+    "M",
+    () => {},
+    () => {},
+    log,
+  );
+  const delta = () =>
+    b.ai({
+      type: "response.output_audio.delta",
+      item_id: "a" + Date.now(),
+      delta: "AQID",
+    });
+  delta();
+  assert.equal(log.call.latency?.count, 0, "no reply without caller speech");
+  b.ai({ type: "input_audio_buffer.speech_stopped" });
+  t.mock.timers.tick(800);
+  delta();
+  delta();
+  assert.deepEqual(log.call.latency, { count: 1, total: 800, max: 800 });
+  b.ai({ type: "input_audio_buffer.speech_stopped" });
+  t.mock.timers.tick(1600);
+  delta();
+  assert.deepEqual(log.call.latency, { count: 2, total: 2400, max: 1600 });
+  // A reply that arrives minutes later says nothing about responsiveness.
+  b.ai({ type: "input_audio_buffer.speech_stopped" });
+  t.mock.timers.tick(60000);
+  delta();
+  assert.deepEqual(log.call.latency, { count: 2, total: 2400, max: 1600 });
+});
 test("redact identifiers and exclude simulation from phone memory", (t) => {
   const { db } = fixture(t),
     a = db.create("Case");
