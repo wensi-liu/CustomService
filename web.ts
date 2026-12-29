@@ -1,6 +1,6 @@
 import twilio from "twilio";
 import type { IncomingMessage, ServerResponse } from "node:http";
-import { Calls, model, seconds } from "./call.ts";
+import { Calls, model, sameKey, seconds } from "./call.ts";
 
 const callbackPath = /^\/(status|amd)(\/media\/[a-f0-9-]{36})$/;
 // Twilio posts call progress and answering-machine verdicts to the public
@@ -27,7 +27,8 @@ export function mediaListener(calls: Calls, token: string, origin: string) {
       )
         return void res.writeHead(403).end();
       const [, kind, path] = route;
-      if (kind === "amd") calls.answered(path, fields.CallSid, fields.AnsweredBy);
+      if (kind === "amd")
+        calls.answered(path, fields.CallSid, fields.AnsweredBy);
       else {
         if (
           fields.StreamEvent === "stream-error" &&
@@ -58,7 +59,7 @@ export async function control(
   path: string,
   key: string,
 ) {
-  if (!key || calls.key !== key) return { code: 401 };
+  if (!sameKey(key, calls.key)) return { code: 401 };
   let code = 200;
   if (path === "/simulate") {
     if (calls.path) return { code: 409 };

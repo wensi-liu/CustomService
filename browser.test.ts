@@ -226,10 +226,11 @@ test(
     await page.click("#saveCase");
     await page.locator("#replies").filter({ hasText: "Received" }).waitFor();
     assert.doesNotMatch(await page.innerText("#brief"), /Synthetic reply/);
-    await page.locator("#history summary").first().click();
+    await page.locator("#history > details > summary").first().click();
+    // Scope to the transcript: the context audit panel quotes the same turns.
     await page
-      .locator("#history")
-      .getByText(/AI assistant/)
+      .locator("#history .turn .text")
+      .filter({ hasText: /AI assistant/ })
       .first()
       .waitFor();
     await page.locator("#history .audit summary").first().click();

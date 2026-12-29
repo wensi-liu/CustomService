@@ -6,7 +6,7 @@ import { readFileSync } from "node:fs";
 import { randomBytes } from "node:crypto";
 import twilio from "twilio";
 import { WebSocket, WebSocketServer } from "ws";
-import { Calls, model, seconds } from "./call.ts";
+import { Calls, model, sameKey, seconds } from "./call.ts";
 import { connect, prepareVoice } from "./stream.ts";
 import { openHistory } from "./storage.ts";
 import { desk } from "./desk.ts";
@@ -113,7 +113,7 @@ createServer(async (req, res) => {
   }
   if (req.method !== "POST") return res.writeHead(405).end();
   const supplied = String(req.headers["x-owner"] || "");
-  if (key !== supplied) return res.writeHead(401).end();
+  if (!sameKey(key, supplied)) return res.writeHead(401).end();
   try {
     let raw = "";
     req.setEncoding("utf8");

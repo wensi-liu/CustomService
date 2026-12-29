@@ -3,8 +3,8 @@ import { validatedFigures } from "./aetna.ts";
 import type { Profile, Snapshot } from "./profile.ts";
 import { control } from "./web.ts";
 import { model } from "./pricing.ts";
-import type { Calls } from "./call.ts";
-import type { History } from "./history.ts";
+import { sameKey, type Calls } from "./call.ts";
+import { refusal, type History } from "./history.ts";
 export async function desk(
   db: History,
   calls: Calls,
@@ -14,7 +14,7 @@ export async function desk(
   data: Record<string, unknown>,
   profile?: Profile,
 ) {
-  if (!key || key !== calls.key) return { code: 401 };
+  if (!sameKey(key, calls.key)) return { code: 401 };
   const id = String(data.id ?? "");
   if (profile && path.startsWith("/profile/")) {
     if (calls.path) return { code: 409 };
@@ -66,8 +66,8 @@ export async function desk(
     try {
       db.checkpoint(id, data, profile?.filter() ?? ((s) => s));
       return { code: 200 };
-    } catch {
-      return { code: 409 };
+    } catch (e) {
+      return refusal(e, 409);
     }
   }
   if (path === "/history") {

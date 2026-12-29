@@ -1,5 +1,5 @@
 import type { Journal } from "./history.ts";
-import { model } from "./call.ts";
+import { model, sameKey } from "./call.ts";
 export const concierge = "+18885123862";
 export const navigationCase = "Aetna navigation tests";
 const normalize = (s: string) =>
@@ -211,8 +211,7 @@ export function oneNavigation(db: History, calls: Calls) {
   const expires = Date.now() + 300000;
   return async (key: string, body: unknown) => {
     if (
-      !key ||
-      key !== calls.key ||
+      !sameKey(key, calls.key) ||
       JSON.stringify(body) !== '{"confirm":"Aetna navigation only"}'
     )
       return 403;

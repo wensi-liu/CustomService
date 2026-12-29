@@ -92,6 +92,19 @@ export type Case = {
   note: string;
   calls: Attempt[];
 };
+// A refusal the owner can act on. Everything else stays a generic failure.
+export class Refused extends Error {
+  code: number;
+  constructor(code: number, message: string) {
+    super(message);
+    this.code = code;
+  }
+}
+export function refusal(e: unknown, fallback: number) {
+  return e instanceof Refused
+    ? { code: e.code, error: e.message }
+    : { code: fallback };
+}
 const valid = /^[a-f0-9]{8}-(?:[a-f0-9]{4}-){3}[a-f0-9]{12}$/;
 function directory(path: string) {
   mkdirSync(path, { recursive: true, mode: 0o700 });
@@ -181,20 +194,30 @@ export class History {
     data: Record<string, unknown>,
     filter: (s: string) => string,
   ) {
-    const c = this.get(id);
+    let c: Case;
+    try {
+      c = this.get(id);
+    } catch {
+      throw new Refused(404, "That case is no longer available.");
+    }
     const call = c.calls.find((x) => x.id === data.call);
+    if (!call) throw new Refused(404, "That attempt is not in this case.");
     if (
-      !call ||
-      !call.ended ||
-      scopeOf(call) !== "phone" ||
-      c.memory?.through !== call.id ||
       typeof data.text !== "string" ||
       !data.text.trim() ||
       data.text.length > 5000
     )
-      throw Error("Invalid checkpoint");
+      throw new Refused(400, "A checkpoint needs 1 to 5,000 characters.");
+    if (!call.ended || scopeOf(call) !== "phone")
+      throw new Refused(409, "Only a completed phone attempt can be reviewed.");
+    if (c.memory?.through !== call.id)
+      throw new Refused(
+        409,
+        "A newer attempt exists. Review the latest one instead.",
+      );
     const audit = (call.audit ??= { scope: "phone", reviews: [] });
-    if (data.revision !== audit.reviews.length) throw Error("Stale checkpoint");
+    if (data.revision !== audit.reviews.length)
+      throw new Refused(409, "This checkpoint changed elsewhere. Reopen it.");
     const previous = c.calls.find(
       (x) => x !== call && x.audit?.scope === "phone" && x.audit.reviews.length,
     );
@@ -339,7 +362,7 @@ export class History {
       const u = call.usage;
       const elapsed = call.connected ? call.updated - call.connected : 0;
       // Attempts saved before rates were recorded ran on the pilot Mini card.
-      const r = (call.rates ??= ratesFor(call.model ?? voice));
+      const r = (call.rates ??= ratesFor((call.model ??= voice)));
       call.estimate = {
         twilio: call.connected
           ? Math.max(1, Math.ceil(elapsed / 60000)) * r.minute

@@ -734,7 +734,8 @@
       const result = await r.json();
       if (!r.ok && !result.status)
         throw Error(
-          "Unable to complete that action. Refresh to check the latest case.",
+          result.error ||
+            "Unable to complete that action. Refresh to check the latest case.",
         );
       return result;
     }

@@ -1,10 +1,11 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { randomBytes } from "node:crypto";
+import { randomBytes, randomUUID } from "node:crypto";
 import { mkdtempSync, readFileSync, rmSync } from "node:fs";
 import { join } from "node:path";
 import { tmpdir } from "node:os";
-import { History } from "./history.ts";
+import { History, type Attempt } from "./history.ts";
+import { compose, scopeOf } from "./memory.ts";
 import { Calls, bridge } from "./call.ts";
 import { desk } from "./desk.ts";
 import { model } from "./pricing.ts";
@@ -169,6 +170,94 @@ test("Twilio cannot dial before exact model context acknowledgement, greeting wa
     }
     await calls.stop();
   }
+});
+
+// Locally imported Twilio navigation transcripts carry no audit block, so the
+// Imported status suffix is the only thing keeping them out of phone memory.
+test("imported navigation transcripts never enter phone memory", (t) => {
+  const { db, id } = fixture(t);
+  const c = db.get(id);
+  const at = Date.now() - 60000;
+  const imported = {
+    id: randomUUID(),
+    mode: "phone",
+    started: at,
+    updated: at,
+    ended: at,
+    approvedFields: [],
+    status: "Completed · 26s · Imported",
+    navigation: ["Greeting and caller type question"],
+    turns: [
+      {
+        id: randomUUID(),
+        at,
+        speaker: "Billing",
+        text: "Thank you for calling. Please say the reason for your call.",
+      },
+    ],
+    summary: "",
+    gaps: [],
+    estimate: { twilio: null, openai: null },
+    usage: {
+      input: 0,
+      output: 0,
+      audioIn: 0,
+      audioOut: 0,
+      cached: 0,
+      responses: 0,
+    },
+  } as unknown as Attempt;
+  c.calls.unshift(imported);
+  db.save(c, imported);
+  db.save(c);
+  const reloaded = db.get(id);
+  assert.equal(scopeOf(reloaded.calls[0]), "navigation");
+  assert.equal(reloaded.context, "");
+  assert.doesNotMatch(
+    db.begin(id, "phone", true).memory,
+    /reason for your call/,
+  );
+  assert.match(compose(reloaded, "navigation").text, /Navigation incomplete/);
+});
+
+test("each checkpoint refusal reports a distinguishable reason", async (t) => {
+  const { db, id } = fixture(t);
+  const calls = new Calls(
+    "owner",
+    async () => assert.fail("unexpected charge"),
+    async () => {},
+  );
+  const log = db.begin(id, "phone", true);
+  log.turn("1", "Billing", "Reference R1");
+  log.finish("Ended");
+  const call = log.call.id;
+  const post = (data: Record<string, unknown>) =>
+    desk(db, calls, "owner", "/review-memory", "owner", data);
+  const unknown = randomUUID();
+  assert.equal(
+    (await post({ id: unknown, call, revision: 0, text: "x" })).code,
+    404,
+  );
+  assert.equal(
+    (await post({ id: "not-a-case", call, revision: 0, text: "x" })).code,
+    404,
+  );
+  assert.equal(
+    (await post({ id, call: unknown, revision: 0, text: "x" })).code,
+    404,
+  );
+  assert.equal((await post({ id, call, revision: 0, text: "  " })).code, 400);
+  assert.equal((await post({ id, call, revision: 0, text: 5 })).code, 400);
+  assert.equal(
+    (await post({ id, call, revision: 0, text: "y".repeat(5001) })).code,
+    400,
+  );
+  assert.equal((await post({ id, call, revision: 3, text: "ok" })).code, 409);
+  assert.equal((await post({ id, call, revision: 0, text: "ok" })).code, 200);
+  assert.equal(
+    (await post({ id, call, revision: 0, text: "again" })).code,
+    409,
+  );
 });
 
 test("two checkpoints link across calls and preserve the original evidence", (t) => {

@@ -1,6 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { Calls } from "./call.ts";
+import { Calls, sameKey } from "./call.ts";
 import { control, signed } from "./web.ts";
 import twilio from "twilio";
 test("public stream rejects unsigned or changed paths", () => {
@@ -9,6 +9,14 @@ test("public stream rejects unsigned or changed paths", () => {
   assert.ok(signed("secret", url, sig));
   assert.ok(!signed("secret", url + "2", sig));
   assert.ok(!signed("secret", url, ""));
+});
+test("owner key comparison resists length and prefix probing", () => {
+  assert.ok(sameKey("a9f3", "a9f3"));
+  assert.ok(!sameKey("a9f3", "a9f30"));
+  assert.ok(!sameKey("a9f30", "a9f3"));
+  assert.ok(!sameKey("a9f3", "b9f3"));
+  assert.ok(!sameKey("", ""));
+  assert.ok(!sameKey("a9f3", ""));
 });
 test("browser controls require owner and bound destination", async () => {
   const calls = new Calls(

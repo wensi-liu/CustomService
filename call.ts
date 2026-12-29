@@ -2,7 +2,14 @@ import { Verification } from "./verification.ts";
 import { writtenInstructions } from "./followup.ts";
 import { Menu, describe } from "./menu.ts";
 import type { Journal } from "./history.ts";
-import { randomUUID } from "node:crypto";
+import { createHash, randomUUID, timingSafeEqual } from "node:crypto";
+
+// Compare owner keys by digest so neither length nor a shared prefix leaks.
+export function sameKey(a: string, b: string) {
+  if (!a || !b) return false;
+  const digest = (s: string) => createHash("sha256").update(s).digest();
+  return timingSafeEqual(digest(a), digest(b));
+}
 
 export const seconds = 300;
 export { model } from "./pricing.ts";
@@ -38,7 +45,7 @@ export class Calls {
     this.hangup = hangup;
   }
   async start(key: string, body: unknown) {
-    if (!this.key || key !== this.key) return 401;
+    if (!sameKey(key, this.key)) return 401;
     if (JSON.stringify(body) !== '{"confirm":true}') return 400;
     if (this.path) return 409;
     const path = (this.path = "/media/" + randomUUID());

@@ -54,10 +54,14 @@ test("only a correctly signed callback for the live attempt is accepted", async 
   assert.equal((await post("/status" + path, fields, "")).status, 403);
   assert.equal(calls.status, "Dialing");
   // A valid signature over different values must not authorize these values.
-  const other = twilio.getExpectedTwilioSignature(token, origin + "/status" + path, {
-    CallSid: "CA1",
-    CallStatus: "busy",
-  });
+  const other = twilio.getExpectedTwilioSignature(
+    token,
+    origin + "/status" + path,
+    {
+      CallSid: "CA1",
+      CallStatus: "busy",
+    },
+  );
   assert.equal((await post("/status" + path, fields, other)).status, 403);
   assert.ok(calls.path);
   assert.equal((await post("/status" + path, fields)).status, 204);
