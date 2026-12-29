@@ -103,3 +103,11 @@ For a paid owner-phone rehearsal, leave keypad mode off, enable transcription an
 4. End the call and check the navigation events and redacted history.
 
 With transcription enabled, profile verification uses narrow English cues to send only the requested approved field on a matching turn. Without transcription, selected values are included in the initial session and the hold and request checks above are unavailable. Speaker identity cannot be verified from these cues. End the call if the recipient changes.
+
+## One-use Realtime Mini navigation test
+
+Ordinary startup keeps company dialing disabled. Starting the configured local server with `--navigation-once` arms a separate owner-authenticated POST to `/navigation` for five minutes. It accepts only `{"confirm":"Aetna navigation only"}`. Use solely for an explicitly authorized test of the fixed Aetna Concierge line. The authorization is consumed before the first attempt, including a failed preflight. There is no automatic retry. The dashboard End call control and five-minute cap apply.
+
+This path streams inbound audio to gpt-realtime-mini and requests transcription. It supplies no case context or profile. Mini chooses a navigation phrase or a silent control signal. The bridge checks each generated transcript against an allowlist before forwarding buffered audio. This check depends on the model's transcript and does not independently verify the waveform or distinguish a human from a recording. Playback marks confirm transmission, not successful routing. Interrupted speech may be missing from the history.
+
+Check **Aetna navigation tests** under **Conversation history** for the transcript, interruptions and model status. No audio file is saved by the app. Regular owner rehearsals and the free scripted menu simulation are unchanged.

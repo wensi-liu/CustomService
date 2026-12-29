@@ -1,3 +1,4 @@
+import { navigationBridge } from "./navigation.ts";
 import { WebSocket } from "ws";
 import { Calls, bridge } from "./call.ts";
 export function connect(
@@ -6,6 +7,7 @@ export function connect(
   path: string,
   open: () => WebSocket,
 ) {
+  const buffered: unknown[] = [];
   let ai: WebSocket | undefined;
   let session: ReturnType<typeof bridge> | undefined;
   const timeout = setTimeout(() => finish("Voice connection timed out"), 15000);
@@ -21,7 +23,18 @@ export function connect(
     try {
       const e = JSON.parse(data.toString());
       if (e.event === "stop") return finish();
-      if (e.event !== "start") return session?.phone(e);
+      if (e.event !== "start") {
+        if (
+          !session &&
+          ai &&
+          calls.journal?.call.navigationModel &&
+          e.event === "media"
+        ) {
+          if (buffered.length >= 250) return fail();
+          buffered.push(e);
+        }
+        return session?.phone(e);
+      }
       if (ai || !calls.attach(path, e.start.callSid)) return phone.close();
       const openai = (ai = open());
       calls.closeStream = () => {
@@ -33,6 +46,23 @@ export function connect(
       openai.on("error", fail).on("close", fail);
       openai.on("open", () => {
         clearTimeout(timeout);
+        if (calls.path !== path || calls.status !== "Connected")
+          return openai.close();
+        if (calls.journal?.call.navigationModel) {
+          try {
+            session = navigationBridge(
+              e.start.streamSid,
+              (x) => openai.send(JSON.stringify(x)),
+              (x) => phone.send(JSON.stringify(x)),
+              calls.journal,
+              finish,
+            );
+            for (const chunk of buffered.splice(0)) session.phone(chunk);
+          } catch {
+            fail();
+          }
+          return;
+        }
         session = bridge(
           e.start.streamSid,
           (x) => openai.send(JSON.stringify(x)),

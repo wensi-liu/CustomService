@@ -46,6 +46,7 @@ type Turn = {
 };
 type Mode = "phone" | "simulation";
 type Attempt = {
+  navigationModel?: string;
   followUp?: FollowUp;
   id: string;
   mode: Mode;
@@ -254,7 +255,7 @@ export class History {
       call.status = status;
       call.ended = status === "Interrupted" ? call.updated : Date.now();
       call.summary = summarize(call);
-      call.followUp = summarizeReply(call.turns);
+      if (!call.navigationModel) call.followUp = summarizeReply(call.turns);
     }
     if (call) {
       call.updated = call.ended ?? Date.now();
@@ -273,7 +274,9 @@ export class History {
           : null,
       };
     }
-    const past = c.calls.filter((x) => x.mode === "phone" && x.ended);
+    const past = c.calls.filter(
+      (x) => x.mode === "phone" && x.ended && !x.navigationModel,
+    );
     const references = past
       .filter((x, i) => i >= 2 || !x.summary)
       .flatMap((x) =>
