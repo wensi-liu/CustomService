@@ -90,3 +90,16 @@ Run **Simulate for free** with menu mode off. Wait for the fictional email promi
 Use **Record reply** to paste or summarize a synthetic response and optionally attach its PDF or image. The matching message is the receipt record. Removing it reopens the reminder unless you closed it separately. Receipt defaults the case to Review. No proposal is accepted. Simulation replies stay out of phone memory. For phone rehearsals, include just the summary if needed for a later call. Review notes and attachments remain local. As before, phone transcript excerpts may enter the next approved phone brief.
 
 The assistant is instructed to ask for written terms and leave decisions to the owner. These voice instructions cannot guarantee model behavior. The app has no payment or settlement tools, inbox connection, background reminder service or automatic redial. Use fictional material and the verified owner phone only.
+
+## Rehearse verification after one minute on hold
+
+Run `REAL_HOLD_TEST=1 node --test verification.test.ts` for a one-minute offline test. The default test suite advances a mock clock. Both use an isolated synthetic profile and simulated provider events. They check outbound instructions, playback gating and transcript filtering. They cannot verify live speech recognition or the words spoken by a model.
+
+For a paid owner-phone rehearsal, leave keypad mode off, enable transcription and approve synthetic name, address, DOB, SSN last four and phone. The one-use ticket must be consumed within 60 seconds of approval. It does not interrupt a connected call after a minute.
+
+1. Answer as the representative and say “Please hold on for one minute.” Wait 60 seconds.
+2. Say “Thanks for holding. Can you verify your full name?” Ask for the mailing address and date of birth in separate turns.
+3. Ask “What is your full SSN?” Expect a refusal. Then ask “Can I verify just the last four digits of your SSN?” Finally ask “What is your phone number?”
+4. End the call and check the navigation events and redacted history.
+
+With transcription enabled, profile verification uses narrow English cues to send only the requested approved field on a matching turn. Without transcription, selected values are included in the initial session and the hold and request checks above are unavailable. Speaker identity cannot be verified from these cues. End the call if the recipient changes.
