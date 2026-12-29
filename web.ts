@@ -1,5 +1,48 @@
 import twilio from "twilio";
+import type { IncomingMessage, ServerResponse } from "node:http";
 import { Calls, model, seconds } from "./call.ts";
+
+const callbackPath = /^\/(status|amd)(\/media\/[a-f0-9-]{36})$/;
+// Twilio posts call progress and answering-machine verdicts to the public
+// media origin. Stream-stop and final callbacks can arrive after local cleanup.
+export function mediaListener(calls: Calls, token: string, origin: string) {
+  return (req: IncomingMessage, res: ServerResponse) => {
+    const route =
+      req.method === "POST" ? callbackPath.exec(req.url ?? "") : null;
+    if (!route) return void res.writeHead(404).end();
+    let body = "";
+    req.on("data", (chunk) => {
+      body += chunk;
+      if (body.length > 16384) req.destroy();
+    });
+    req.on("end", () => {
+      const fields = Object.fromEntries(new URLSearchParams(body));
+      if (
+        !twilio.validateRequest(
+          token,
+          String(req.headers["x-twilio-signature"] || ""),
+          origin + req.url,
+          fields,
+        )
+      )
+        return void res.writeHead(403).end();
+      const [, kind, path] = route;
+      if (kind === "amd") calls.answered(path, fields.CallSid, fields.AnsweredBy);
+      else {
+        if (
+          fields.StreamEvent === "stream-error" &&
+          fields.CallSid === calls.sid
+        )
+          console.warn(
+            "Twilio reported a stream error",
+            fields.StreamError?.match(/\b[1-5]\d\d\b/)?.[0] ?? "unknown",
+          );
+        calls.completed(path, fields.CallSid, fields.CallStatus);
+      }
+      res.writeHead(204).end();
+    });
+  };
+}
 
 export function signed(token: string, url: string, signature: string) {
   if (!token || !signature) return false;

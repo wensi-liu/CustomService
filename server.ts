@@ -10,7 +10,7 @@ import { Calls, model, seconds } from "./call.ts";
 import { connect, prepareVoice } from "./stream.ts";
 import { openHistory } from "./storage.ts";
 import { desk } from "./desk.ts";
-import { signed } from "./web.ts";
+import { mediaListener, signed } from "./web.ts";
 
 const {
   TWILIO_ACCOUNT_SID: account,
@@ -67,6 +67,11 @@ const calls: Calls = new Calls(
       record: false,
       twiml: xml.toString(),
       statusCallback: url + "/status" + path,
+      // Detect voicemail without delaying a human answer, then hang up silently.
+      machineDetection: "Enable",
+      asyncAmd: "true",
+      asyncAmdStatusCallback: url + "/amd" + path,
+      asyncAmdStatusCallbackMethod: "POST",
       timeLimit: seconds,
       timeout: 25,
     });
@@ -153,36 +158,7 @@ createServer(async (req, res) => {
   if (!enabled) console.log("Paid calls disabled. See README.md for setup.");
 });
 
-const media = createServer((req, res) => {
-  // Stream-stop and final call callbacks can arrive after local cleanup.
-  const path = req.url?.match(/^\/status(\/media\/[a-f0-9-]{36})$/)?.[1];
-  if (!path || req.method !== "POST") return res.writeHead(404).end();
-  let body = "";
-  req.on("data", (chunk) => {
-    body += chunk;
-    if (body.length > 16384) req.destroy();
-  });
-  req.on("end", () => {
-    const fields = Object.fromEntries(new URLSearchParams(body));
-    if (
-      !twilio.validateRequest(
-        token,
-        String(req.headers["x-twilio-signature"] || ""),
-        url + req.url,
-        fields,
-      )
-    )
-      return res.writeHead(403).end();
-    if (fields.StreamEvent === "stream-error" && fields.CallSid === calls.sid) {
-      console.warn(
-        "Twilio reported a stream error",
-        fields.StreamError?.match(/\b[1-5]\d\d\b/)?.[0] ?? "unknown",
-      );
-    }
-    calls.completed(path, fields.CallSid, fields.CallStatus);
-    res.writeHead(204).end();
-  });
-});
+const media = createServer(mediaListener(calls, token, url));
 const sockets = new WebSocketServer({ noServer: true, maxPayload: 65536 });
 media.on("upgrade", (req, socket, head) => {
   const path = req.url!;

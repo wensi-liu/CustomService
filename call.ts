@@ -6,6 +6,13 @@ import { randomUUID } from "node:crypto";
 
 export const seconds = 300;
 export { model } from "./pricing.ts";
+const machine = [
+  "machine_start",
+  "machine_end_beep",
+  "machine_end_silence",
+  "machine_end_other",
+  "fax",
+];
 export class Calls {
   journal?: Journal;
   prepared?: (sid: string, push: Send) => ReturnType<typeof bridge>;
@@ -73,6 +80,17 @@ export class Calls {
       this.journal.checkpoint();
     }
     return true;
+  }
+  // A machine answer ends the attempt immediately. No message is ever left.
+  answered(path: string, sid: string, by: string) {
+    if (!sid || sid !== this.sid || path !== this.path) return;
+    if (by === "human") return void this.journal?.navigate("Human answered");
+    if (!machine.includes(by)) {
+      if (by) this.journal?.navigate("Answer detection inconclusive");
+      return;
+    }
+    this.journal?.navigate("Voicemail or machine detected");
+    void this.stop("Voicemail answered. Ended without leaving a message.");
   }
   completed(path: string, sid: string, status: string) {
     if (!sid || sid !== this.sid || path !== this.path) return;
