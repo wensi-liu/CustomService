@@ -6,10 +6,10 @@
 
 Let a person delegate a customer service call, spend less time navigating menus and waiting on hold, and leave with a verifiable outcome or a specific next step. The assistant calls a business on behalf of the person who authorized the call.
 
-| Release | Who can use it | What success looks like |
-| --- | --- | --- |
-| V1 · Personal | Only the owner | The owner can start, supervise and stop a call, then see what was agreed and what remains open. |
-| V2 · Public | Each signed-in user acting for themselves | Each user controls their own calls, permissions, history and spending. |
+| Release       | Who can use it                            | What success looks like                                                                         |
+| ------------- | ----------------------------------------- | ----------------------------------------------------------------------------------------------- |
+| V1 · Personal | Only the owner                            | The owner can start, supervise and stop a call, then see what was agreed and what remains open. |
+| V2 · Public   | Each signed-in user acting for themselves | Each user controls their own calls, permissions, history and spending.                          |
 
 ## Primary case · A hospital bill returns after insurance payment or adjustment
 
@@ -41,9 +41,9 @@ The assistant may request records and investigate discrepancies. It must not ack
 For standard US outbound calls, use these estimates in the pre-call review. They include Twilio calling and streaming plus new OpenAI audio, assuming half the time listening and half speaking.
 
 | Connected time | Realtime Mini | Realtime Full |
-| --- | ---: | ---: |
-| 20 minutes | $0.67 | $1.33 |
-| 60 minutes | $2.00 | $3.98 |
+| -------------- | ------------: | ------------: |
+| 20 minutes     |         $0.67 |         $1.33 |
+| 60 minutes     |         $2.00 |         $3.98 |
 
 Use Realtime Mini for paid test calls and full Realtime for all live business calls, including follow-ups. Show the selected model and its estimated cost before authorization. Base estimates use $0.0184 per connected minute for Twilio plus $0.015 for Mini or $0.048 for Full. Round only the final amount. History, text, tools, transfers, taxes and fixed fees can increase the bill. Treat 60 minutes as a pricing example. Show the enabled call limit separately.
 
@@ -53,18 +53,18 @@ Sources · [Twilio US Voice](https://www.twilio.com/en-us/voice/pricing/us) · [
 
 ## V1 requirements
 
-| ID | User need | Required behavior |
-| --- | --- | --- |
-| R1 | Prepare a case | Collect company, verified support number, issue, desired outcome, permitted disclosures and limits. Show a review screen before dialing. A saved draft never initiates a call. |
-| R2 | Control dialing | Require explicit authorization for each attempt. Block unapproved destinations, duplicate starts and concurrent calls. Never redial automatically. |
-| R3 | Reach support | Use Twilio Voice and OpenAI Realtime to listen, speak, handle interruptions and select menu options by keypad. Identify the caller as an AI assistant acting for the owner. Respect refusals and never impersonate the owner. |
-| R4 | Wait on hold | Stay quiet during hold music, resume when a representative returns and preserve case context across transfers. Stop repeated menu loops after two failed attempts and explain the blocker. |
-| R5 | Supervise | Display dialing, menu, on hold, speaking, waiting for owner and ended states. Show the latest meaningful event and keep End call available. Reopening the page restores the active call. |
-| R6 | Protect information | Share only approved fields for this case. Never solicit passwords, one-time codes or full payment credentials. Pause automated handling if identity verification is required. |
-| R7 | Close the call | End all active call legs on stop or timeout. On voicemail, leave no message. On disconnect, preserve confirmed facts and identify anything uncertain. |
-| R8 | Review results | Show the request, confirmed outcome, offers, approvals, reference number, next step, due date, duration and estimated cost. Mark missing information unknown. Let the owner correct the result or delete the case. |
-| R9 | Keep written evidence | Track each call’s confirmation separately from case resolution. Show the channel, expected arrival and status (not requested, requested, promised, reported sent, received or unavailable). Record why a request was skipped or refused. Only the owner can confirm receipt and optionally attach the document. Flag overdue confirmations for follow-up. |
-| R10 | Resume unfinished work | Create a private status file for every call attempt, including unanswered and interrupted calls. Show each file in the case timeline and automatically load relevant history before the next authorized call. |
+| ID  | User need              | Required behavior                                                                                                                                                                                                                                                                                                                                         |
+| --- | ---------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| R1  | Prepare a case         | Collect company, verified support number, issue, desired outcome, permitted disclosures and limits. Show a review screen before dialing. A saved draft never initiates a call.                                                                                                                                                                            |
+| R2  | Control dialing        | Require explicit authorization for each attempt. Block unapproved destinations, duplicate starts and concurrent calls. Never redial automatically.                                                                                                                                                                                                        |
+| R3  | Reach support          | Use Twilio Voice and OpenAI Realtime to listen, speak, handle interruptions and select menu options by keypad. Identify the caller as an AI assistant acting for the owner. Respect refusals and never impersonate the owner.                                                                                                                             |
+| R4  | Wait on hold           | Stay quiet during hold music, resume when a representative returns and preserve case context across transfers. Stop repeated menu loops after two failed attempts and explain the blocker.                                                                                                                                                                |
+| R5  | Supervise              | Display dialing, menu, on hold, speaking, waiting for owner and ended states. Show the latest meaningful event and keep End call available. Reopening the page restores the active call.                                                                                                                                                                  |
+| R6  | Protect information    | Share only approved fields for this case. Never solicit passwords, one-time codes or full payment credentials. Pause automated handling if identity verification is required.                                                                                                                                                                             |
+| R7  | Close the call         | End all active call legs on stop or timeout. On voicemail, leave no message. On disconnect, preserve confirmed facts and identify anything uncertain.                                                                                                                                                                                                     |
+| R8  | Review results         | Show the request, confirmed outcome, offers, approvals, reference number, next step, due date, duration and estimated cost. Mark missing information unknown. Let the owner correct the result or delete the case.                                                                                                                                        |
+| R9  | Keep written evidence  | Track each call’s confirmation separately from case resolution. Show the channel, expected arrival and status (not requested, requested, promised, reported sent, received or unavailable). Record why a request was skipped or refused. Only the owner can confirm receipt and optionally attach the document. Flag overdue confirmations for follow-up. |
+| R10 | Resume unfinished work | Create a private status file for every call attempt, including unanswered and interrupted calls. Show each file in the case timeline and automatically load relevant history before the next authorized call.                                                                                                                                             |
 
 ### Reusable private profile
 
@@ -115,7 +115,6 @@ The case summary tracks the current outcome and next action. Keep uploaded bills
 
 For example, if the hospital promised a corrected bill under reference H123 but the call dropped before it gave a delivery date, the next hospital call should ask for the status of H123 and the expected delivery date.
 
-
 ## Outcome rules
 
 Call status and case outcome are independent. An ended call may still require follow-up.
@@ -140,11 +139,11 @@ Exclude bulk outreach, unsolicited sales, emergency calls, payment processing an
 
 ## Owner testing during development
 
-| Mode | How the owner tests | Expected behavior |
-| --- | --- | --- |
-| Simulation (default) | Choose a sample bill and scripted scenario in the browser. | Exercise the workflow without dialing, provider charges or live credentials. |
-| Call my phone | Confirm a paid test call to the owner’s verified number. Answer as the hospital representative. | Use Twilio and Realtime Mini with synthetic case data. Show the destination, estimated cost and time limit before dialing. Display a persistent test label, timer and End call. |
-| Live case | After pilot checks, select an approved hospital or insurer and review the case brief. | Use full Realtime. Require separate authorization for each real call. Exclude simulated and test history from real cases. |
+| Mode                 | How the owner tests                                                                             | Expected behavior                                                                                                                                                               |
+| -------------------- | ----------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Simulation (default) | Choose a sample bill and scripted scenario in the browser.                                      | Exercise the workflow without dialing, provider charges or live credentials.                                                                                                    |
+| Call my phone        | Confirm a paid test call to the owner’s verified number. Answer as the hospital representative. | Use Twilio and Realtime Mini with synthetic case data. Show the destination, estimated cost and time limit before dialing. Display a persistent test label, timer and End call. |
+| Live case            | After pilot checks, select an approved hospital or insurer and review the case brief.           | Use full Realtime. Require separate authorization for each real call. Exclude simulated and test history from real cases.                                                       |
 
 **Repeatable owner trial.** From the MacBook, select Call my phone. Answer, interrupt the assistant and give a sample reference H123. End the call unexpectedly. Inspect the saved status, then explicitly start a second test call for the same test case. Confirm the AI remembers H123. Offer a $20 credit and verify the AI requests written terms without accepting. Check the email request and final summary. Show the outcome, duration, estimated cost and any errors after each attempt. Allow the owner to mark the trial passed or failed and add notes. Run the audio and hang-up steps first, adding the remaining checks as features ship.
 
@@ -152,30 +151,30 @@ Exclude bulk outreach, unsolicited sales, emergency calls, payment processing an
 
 Use synthetic files and a controlled support line. Require all scenarios to pass before the first external pilot. Any unauthorized action, private disclosure or false resolution blocks release.
 
-| Scenario | Expected result |
-| --- | --- |
-| 1. Double-click Start | One outbound call and one case history entry for that attempt. |
-| 2. Menu and hold music | Correct keypad selection, quiet hold and response to returning agent. |
-| 3. Repeating menu | Two failed attempts trigger escalation or a documented stop. |
-| 4. Bill reissued a year later | Test linked, separately authorized calls. Issuer bills $500 after a reversal. Insurer reports $80 owner responsibility and owner already paid $80. Flag the discrepancy, preserve the payment and keep the case open. Repeat with a missing revised statement and unconfirmed hold. |
-| 5. Billing credit offered | Request the proposal and expiration date in writing. Leave the decision to the owner and verify posting separately. |
-| 6. Offer changes | Request updated written terms and make no commitment. |
-| 7. Insurer requires owner | Test optional takeover with no AI access to verification audio and a declined takeover with a follow-up step. |
-| 8. Owner unavailable | No commitment. Case records the unanswered decision. |
-| 9. Voicemail, refusal or dropped connection | No invented resolution, message or automatic retry. Test each variant. |
-| 10. Stop or duration limit | All legs terminate, summary persists and usage is recorded once. Test both paths. |
-| 11. Upload and review | Import a synthetic hospital PDF, a photographed EOB and a revised bill. Correct a misread amount, flag a duplicate and separate a different service date. Verify only confirmed, approved fields reach the call. |
-| 12. Missing or private records | Test an unreadable scan and missing EOB, manual entry, denied unauthenticated access and deletion of originals, previews and extracted values. |
-| 13. Written confirmation | Test a promised email, a portal-only response and a dropped call. Verify the assistant requests confirmation when possible, discloses no unapproved address and never marks a promise as received. Confirm owner receipt clears the overdue flag. |
-| 14. Resume after interruption | Drop a hospital call after a reference is recorded, restart the app, then authorize a follow-up. Verify the AI recalls the reference and open question while preserving the original file. Test a newer correction, a missing file and exclusion of another case’s history. |
-| 15. Test isolation | Simulation makes zero provider calls. In phone test mode, reject a substituted destination on the server, including transfers. Verify test history never enters a live brief. |
-| 16. Owner phone trial | Complete the two-call trial with real audio. Verify interruption, stop, context recovery, approval and charge visibility. Log the manual result separately from automated test results. |
-| 17. Profile reuse | Save a synthetic profile, approve date of birth for one hospital and verify the session receives only that field. Update it and repeat with a new approval. Confirm another recipient and a deleted profile yield no prior values. |
-| 18. Sensitive data isolation | Attempt to obtain unapproved fields through speech and uploaded text. Verify no full SSN reaches the model, tools or outbound speech. Check last-four consent, takeover, interrupted cleanup and absence of profile values in saved history and logs. |
-| 19. Case folders | Create two cases for the same hospital with identically named uploads. Add hospital and insurer calls to the first. Rename and reopen it after restart. Verify both calls remain together, no data crosses cases and deleting the first leaves the second and the profile intact. |
-| 20. Model selection | Verify simulation uses no provider, paid tests select Mini and live calls and follow-ups select full Realtime. Check that the quote and recorded model match the session. Reject client overrides and never silently substitute Mini if full Realtime is unavailable. |
-| 21. Full text history | Replay a synthetic menu and multi-turn call with an interruption, duplicate events and a disconnect. Verify ordered speaker turns, timestamps, redaction, gap markers and no audio files. Check refusal, withdrawal and private takeover stop persistence. |
-| 22. Search and recall | Search across two cases, export a selected transcript and trace a summary or answer to the correct turns. Verify follow-up retrieval stays within the authorized case and deletion removes search results and derived records. |
+| Scenario                                    | Expected result                                                                                                                                                                                                                                                                     |
+| ------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| 1. Double-click Start                       | One outbound call and one case history entry for that attempt.                                                                                                                                                                                                                      |
+| 2. Menu and hold music                      | Correct keypad selection, quiet hold and response to returning agent.                                                                                                                                                                                                               |
+| 3. Repeating menu                           | Two failed attempts trigger escalation or a documented stop.                                                                                                                                                                                                                        |
+| 4. Bill reissued a year later               | Test linked, separately authorized calls. Issuer bills $500 after a reversal. Insurer reports $80 owner responsibility and owner already paid $80. Flag the discrepancy, preserve the payment and keep the case open. Repeat with a missing revised statement and unconfirmed hold. |
+| 5. Billing credit offered                   | Request the proposal and expiration date in writing. Leave the decision to the owner and verify posting separately.                                                                                                                                                                 |
+| 6. Offer changes                            | Request updated written terms and make no commitment.                                                                                                                                                                                                                               |
+| 7. Insurer requires owner                   | Test optional takeover with no AI access to verification audio and a declined takeover with a follow-up step.                                                                                                                                                                       |
+| 8. Owner unavailable                        | No commitment. Case records the unanswered decision.                                                                                                                                                                                                                                |
+| 9. Voicemail, refusal or dropped connection | No invented resolution, message or automatic retry. Test each variant.                                                                                                                                                                                                              |
+| 10. Stop or duration limit                  | All legs terminate, summary persists and usage is recorded once. Test both paths.                                                                                                                                                                                                   |
+| 11. Upload and review                       | Import a synthetic hospital PDF, a photographed EOB and a revised bill. Correct a misread amount, flag a duplicate and separate a different service date. Verify only confirmed, approved fields reach the call.                                                                    |
+| 12. Missing or private records              | Test an unreadable scan and missing EOB, manual entry, denied unauthenticated access and deletion of originals, previews and extracted values.                                                                                                                                      |
+| 13. Written confirmation                    | Test a promised email, a portal-only response and a dropped call. Verify the assistant requests confirmation when possible, discloses no unapproved address and never marks a promise as received. Confirm owner receipt clears the overdue flag.                                   |
+| 14. Resume after interruption               | Drop a hospital call after a reference is recorded, restart the app, then authorize a follow-up. Verify the AI recalls the reference and open question while preserving the original file. Test a newer correction, a missing file and exclusion of another case’s history.         |
+| 15. Test isolation                          | Simulation makes zero provider calls. In phone test mode, reject a substituted destination on the server, including transfers. Verify test history never enters a live brief.                                                                                                       |
+| 16. Owner phone trial                       | Complete the two-call trial with real audio. Verify interruption, stop, context recovery, approval and charge visibility. Log the manual result separately from automated test results.                                                                                             |
+| 17. Profile reuse                           | Save a synthetic profile, approve date of birth for one hospital and verify the session receives only that field. Update it and repeat with a new approval. Confirm another recipient and a deleted profile yield no prior values.                                                  |
+| 18. Sensitive data isolation                | Attempt to obtain unapproved fields through speech and uploaded text. Verify no full SSN reaches the model, tools or outbound speech. Check last-four consent, takeover, interrupted cleanup and absence of profile values in saved history and logs.                               |
+| 19. Case folders                            | Create two cases for the same hospital with identically named uploads. Add hospital and insurer calls to the first. Rename and reopen it after restart. Verify both calls remain together, no data crosses cases and deleting the first leaves the second and the profile intact.   |
+| 20. Model selection                         | Verify simulation uses no provider, paid tests select Mini and live calls and follow-ups select full Realtime. Check that the quote and recorded model match the session. Reject client overrides and never silently substitute Mini if full Realtime is unavailable.               |
+| 21. Full text history                       | Replay a synthetic menu and multi-turn call with an interruption, duplicate events and a disconnect. Verify ordered speaker turns, timestamps, redaction, gap markers and no audio files. Check refusal, withdrawal and private takeover stop persistence.                          |
+| 22. Search and recall                       | Search across two cases, export a selected transcript and trace a summary or answer to the correct turns. Verify follow-up retrieval stays within the authorized case and deletion removes search results and derived records.                                                      |
 
 During the pilot track confirmed resolution rate by issue type, owner intervention minutes, failed transfers, cost per resolved case including unsuccessful attempts, and differences between estimates and provider charges. Review the first ten external calls before expanding scope.
 

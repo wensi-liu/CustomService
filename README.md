@@ -25,7 +25,6 @@ Use synthetic answers only. This test streams audio to Twilio and OpenAI. Keep t
 
 With port 43210 free, run `npm run check` and `npm test`. Browser tests use installed Google Chrome on macOS, or `npx playwright install chromium` on Linux. The test server receives no provider credentials. Local WebSocket doubles exercise the audio path.
 
-
 ## Rehearse a follow-up
 
 1. Pick or create a case. Select **Simulate for free**. Wait until you see reference H123, then end the simulation. Expand the attempt in Conversation history. Simulate again in the same case to see the scripted follow-up. Simulation text is saved locally and excluded from phone context.
