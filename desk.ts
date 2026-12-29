@@ -2,6 +2,7 @@ import { Menu, describe } from "./menu.ts";
 import { validatedFigures } from "./aetna.ts";
 import type { Profile, Snapshot } from "./profile.ts";
 import { control } from "./web.ts";
+import { model } from "./pricing.ts";
 import type { Calls } from "./call.ts";
 import type { History } from "./history.ts";
 export async function desk(
@@ -100,6 +101,7 @@ export async function desk(
       (!to ||
         data.confirm !== true ||
         data.context !== preview?.context ||
+        data.model !== model ||
         !!preview?.memory.issues.length ||
         typeof data.consent !== "boolean")
     )

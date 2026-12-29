@@ -1,6 +1,7 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import { Menu } from "./menu.ts";
+import { model } from "./pricing.ts";
 import { bridge } from "./call.ts";
 import { History } from "./history.ts";
 import { mkdtempSync, rmSync } from "node:fs";
@@ -158,6 +159,7 @@ test("paid menu mode requires consent, excludes profile tickets and is off by de
       context: "",
       consent: true,
       confirm: true,
+      model,
       ...extra,
     });
   assert.equal((await dial({ menu: true, consent: false })).code, 409);

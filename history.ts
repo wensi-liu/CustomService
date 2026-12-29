@@ -12,6 +12,7 @@ import {
   type Audit,
 } from "./memory.ts";
 import { revision, type Tracker } from "./tracker.ts";
+import { model as voice, ratesFor, type Rates } from "./pricing.ts";
 import type { Figures } from "./aetna.ts";
 import type { Snapshot } from "./profile.ts";
 import {
@@ -55,6 +56,8 @@ type Mode = "phone" | "simulation";
 export type Attempt = {
   audit?: Audit;
   navigationModel?: string;
+  model: string;
+  rates: Rates;
   followUp?: FollowUp;
   id: string;
   mode: Mode;
@@ -301,6 +304,8 @@ export class History {
         mode === "phone" &&
         !!snapshot.fields.name,
       approvedFields: Object.keys(snapshot?.fields ?? {}),
+      model: voice,
+      rates: ratesFor(voice),
       started: Date.now(),
       updated: Date.now(),
       estimate: { twilio: null, openai: null },
@@ -333,15 +338,17 @@ export class History {
       call.updated = call.ended ?? Date.now();
       const u = call.usage;
       const elapsed = call.connected ? call.updated - call.connected : 0;
+      // Attempts saved before rates were recorded ran on the pilot Mini card.
+      const r = (call.rates ??= ratesFor(call.model ?? voice));
       call.estimate = {
         twilio: call.connected
-          ? Math.max(1, Math.ceil(elapsed / 60000)) * 0.0184
+          ? Math.max(1, Math.ceil(elapsed / 60000)) * r.minute
           : null,
         openai: u.responses
-          ? (10 * u.audioIn +
-              20 * u.audioOut +
-              0.6 * (u.input - u.audioIn) +
-              2.4 * (u.output - u.audioOut)) /
+          ? (r.audioIn * u.audioIn +
+              r.audioOut * u.audioOut +
+              r.textIn * (u.input - u.audioIn) +
+              r.textOut * (u.output - u.audioOut)) /
             1e6
           : null,
       };

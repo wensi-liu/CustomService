@@ -1797,6 +1797,8 @@
           consent: el("consent").checked,
           confirm: path === "/confirm-test",
           context: path === "/confirm-test" ? current()?.context : undefined,
+          // The model named in the reviewed quote, not a client choice.
+          model: path === "/confirm-test" ? quoted : undefined,
         });
         if (!loaded) el("error").textContent = "";
         el("login").hidden = true;
@@ -1848,6 +1850,7 @@
         for (const control of el("replies").querySelectorAll("button"))
           control.disabled = active;
         ownerPhone = s.to;
+        quoted = s.model;
         el("sharing").hidden = active || !profile.version;
         memoryControls();
         el("stop").disabled = !active;
@@ -1869,6 +1872,7 @@
     el("stop").onclick = () => update("/stop");
     let profile = { version: "", fields: [], organizations: [] },
       ownerPhone = "",
+      quoted = "",
       review;
     const labels = {
       name: "Legal name",

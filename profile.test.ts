@@ -8,6 +8,7 @@ import { Profile } from "./profile.ts";
 import { History } from "./history.ts";
 import { Calls, bridge } from "./call.ts";
 import { desk } from "./desk.ts";
+import { model } from "./pricing.ts";
 const pass = "test-only-long-passphrase";
 const data = {
   name: "Synthetic Olive",
@@ -95,7 +96,7 @@ test("only permitted values reach session and only field names persist", async (
       "owner",
       "/confirm-test",
       "auth",
-      { id: c.id, confirm: true, context: "", consent: true, ticket },
+      { id: c.id, confirm: true, context: "", consent: true, ticket, model },
       p,
     );
   assert.equal((await start()).code, 201);

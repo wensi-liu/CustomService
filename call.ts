@@ -5,7 +5,7 @@ import type { Journal } from "./history.ts";
 import { randomUUID } from "node:crypto";
 
 export const seconds = 300;
-export const model = "gpt-realtime-mini";
+export { model } from "./pricing.ts";
 export class Calls {
   journal?: Journal;
   prepared?: (sid: string, push: Send) => ReturnType<typeof bridge>;

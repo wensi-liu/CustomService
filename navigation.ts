@@ -115,7 +115,7 @@ export function navigationBridge(
     ai(e: any) {
       if (closed) return;
       if (e.type === "session.updated") {
-        if (e.session?.model !== model)
+        if (e.session?.model !== log.call.model)
           return stop("Unexpected Realtime model");
         ready = true;
         log.navigate(model + " connected");

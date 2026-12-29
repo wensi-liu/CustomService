@@ -7,6 +7,7 @@ import { tmpdir } from "node:os";
 import { History } from "./history.ts";
 import { Calls, bridge } from "./call.ts";
 import { desk } from "./desk.ts";
+import { model } from "./pricing.ts";
 function fixture(t: test.TestContext) {
   const root = mkdtempSync(join(tmpdir(), "audit-"));
   t.after(() => rmSync(root, { recursive: true, force: true }));
@@ -75,6 +76,7 @@ test("gaps and overflow block a paid call until reviewed without discarding the 
       id,
       confirm: true,
       consent: true,
+      model,
       context: db.get(id).context,
     });
   assert.equal((await attempt()).code, 409);

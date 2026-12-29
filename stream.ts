@@ -234,7 +234,7 @@ export function prepareVoice(
             approved ||
             !instructions ||
             msg.session?.instructions !== instructions ||
-            msg.session.model !== model
+            msg.session.model !== log.call.model
           )
             return fail("Realtime did not confirm the complete context");
           ack = msg;
