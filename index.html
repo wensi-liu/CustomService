@@ -355,7 +355,11 @@
             This is the context sent on your next phone test. Simulations stay
             separate.
           </p>
+          <p id="memoryState"></p>
           <aside id="brief"></aside>
+          <p id="memoryIssues" role="alert"></p>
+          <button type="button" id="checkpoint">Review checkpoint</button>
+          <p id="navMemory" class="muted"></p>
           <p>
             <label
               >Corrections &amp; next steps<textarea
@@ -446,6 +450,29 @@
     </article>
   </main>
 
+  <dialog id="memoryDialog" aria-labelledby="memoryTitle">
+    <h2 id="memoryTitle">Review checkpoint</h2>
+    <p>
+      This draft uses excerpts. Check dates, promises, references and gaps
+      against the transcripts. Your saved text replaces all earlier phone turns
+      in future calls. The originals stay in history.
+    </p>
+    <div id="sources"></div>
+    <label
+      >Status, outstanding facts and next steps<textarea
+        id="checkpointText"
+        rows="10"
+      ></textarea>
+    </label>
+    <p id="countMemory"></p>
+    <label
+      ><input type="checkbox" id="checkedMemory" /> I checked the draft against
+      the available evidence.</label
+    >
+    <p role="alert" id="memoryError"></p>
+    <button id="saveMemory">Save checkpoint</button>
+    <button id="cancelMemory">Cancel</button>
+  </dialog>
   <dialog id="replyDialog" aria-labelledby="replyTitle">
     <form id="replyForm">
       <h2 id="replyTitle">Review written follow-up</h2>
@@ -789,6 +816,49 @@
             "muted",
           ),
         );
+        const audit = node("details", "", "audit");
+        audit.id = "audit-" + x.id;
+        audit.open = expanded.has(audit.id);
+        const a = x.audit;
+        audit.append(
+          node("summary", "Context audit · " + (a?.scope ?? "historical")),
+        );
+        if (a?.loaded)
+          audit.append(
+            node(
+              "p",
+              "Realtime confirmed instructions · " +
+                new Date(a.loaded).toLocaleString(),
+            ),
+          );
+        for (const [label, m] of [
+          ["Before call", a?.before],
+          ["After call", a?.after],
+        ]) {
+          audit.append(node("strong", label));
+          const body = node(
+            "p",
+            m
+              ? [m.status, m.next, ...m.issues, m.text].join("\n")
+              : x.ended
+                ? "Historical snapshot unavailable"
+                : "Pending",
+          );
+          body.style.whiteSpace = "pre-wrap";
+          body.style.overflowWrap = "anywhere";
+          audit.append(body);
+        }
+        for (const r of a?.reviews ?? []) {
+          audit.append(
+            node(
+              "strong",
+              "Checkpoint · " +
+                new Date(r.at).toLocaleString() +
+                (r.previous ? " · previous " + r.previous.slice(0, 8) : ""),
+            ),
+            node("p", r.text),
+          );
+        }
         if (x.navigation)
           d.append(node("p", x.navigation.join(" → "), "muted"));
         if (x.approvedFields?.length)
@@ -850,6 +920,7 @@
             block.style.border = "2px solid #ae7917";
           d.append(block);
         });
+        d.append(audit);
         const download = node("button", "Export transcript", "light");
         download.onclick = () => {
           if (
@@ -1555,6 +1626,77 @@
         el("saveCase").disabled = false;
       }
     };
+    function memoryControls() {
+      const c = current();
+      el("dial").disabled = active || !ownerPhone || !!c.memory.issues.length;
+      el("checkpoint").disabled = active || !c.memory.through;
+    }
+    el("cancelMemory").onclick = () => el("memoryDialog").close();
+    el("checkpoint").onclick = () => {
+      const c = current(),
+        call = c.calls.find((x) => x.id === c.memory.through);
+      if (active || !call) return;
+      const input = el("checkpointText"),
+        check = el("checkedMemory"),
+        save = el("saveMemory");
+      el("memoryError").textContent = "";
+      input.value = call.audit?.reviews.at(-1)?.text ?? c.draft;
+      check.checked = false;
+      const sources = el("sources");
+      sources.replaceChildren();
+      for (const x of c.calls.filter(
+        (x) =>
+          x.ended &&
+          x.mode === "phone" &&
+          !x.navigationModel &&
+          x.audit?.scope !== "navigation" &&
+          !x.status.endsWith("· Imported"),
+      )) {
+        const d = node("details", "");
+        d.append(
+          node(
+            "summary",
+            new Date(x.started).toLocaleString() + " · " + x.id.slice(0, 8),
+          ),
+        );
+        for (const g of x.gaps) d.append(node("p", "Gap · " + g));
+        x.turns.forEach((t, i) =>
+          d.append(node("p", "#" + (i + 1) + " " + t.speaker + " — " + t.text)),
+        );
+        for (const r of x.audit?.reviews ?? [])
+          d.append(node("p", "Checkpoint · " + r.text));
+        sources.append(d);
+      }
+      function validate() {
+        el("countMemory").textContent =
+          input.value.length + " / 5000 characters";
+        save.disabled =
+          !check.checked || !input.value.trim() || input.value.length > 5000;
+      }
+      input.oninput = () => {
+        check.checked = false;
+        validate();
+      };
+      check.onchange = validate;
+      validate();
+      save.onclick = async () => {
+        save.disabled = true;
+        try {
+          await api("/review-memory", {
+            id: c.id,
+            call: call.id,
+            revision: call.audit?.reviews.length ?? 0,
+            text: input.value,
+          });
+          el("memoryDialog").close();
+          await refresh(c.id);
+        } catch (e) {
+          el("memoryError").textContent = e.message;
+          validate();
+        }
+      };
+      el("memoryDialog").showModal();
+    };
     function choose(id) {
       if (id !== selected) {
         el("all").checked = false;
@@ -1570,6 +1712,21 @@
       resetSharing();
       el("cases").value = id;
       el("brief").textContent = current().context || "No phone history yet.";
+      const { memory: m, navigationMemory: n } = current();
+      el("memoryState").textContent =
+        m.status +
+        " · " +
+        m.next +
+        " · " +
+        m.text.length +
+        " / 8000 characters";
+      el("memoryIssues").textContent = m.issues.length
+        ? "Calling paused. " + m.issues.join(" · ")
+        : "";
+      el("navMemory").textContent = n.text
+        ? "Separate navigation memory · " + n.text
+        : "";
+      memoryControls();
       el("note").value = draft ?? current().note;
       el("note").dataset.saved = current().note;
       el("delete").disabled = active;
@@ -1639,7 +1796,7 @@
           menu: el("menuMode").checked,
           consent: el("consent").checked,
           confirm: path === "/confirm-test",
-          context: current()?.context,
+          context: path === "/confirm-test" ? current()?.context : undefined,
         });
         if (!loaded) el("error").textContent = "";
         el("login").hidden = true;
@@ -1692,7 +1849,7 @@
           control.disabled = active;
         ownerPhone = s.to;
         el("sharing").hidden = active || !profile.version;
-        el("dial").disabled = active || !s.to;
+        memoryControls();
         el("stop").disabled = !active;
         el("withdraw").hidden = !active || s.status === "Simulating";
       } catch (e) {

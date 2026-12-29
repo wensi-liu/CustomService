@@ -152,10 +152,6 @@ export function brief(tracker?: Tracker) {
     if (!entry.share) continue;
     const line =
       entry.date + " " + entry.kind + " (owner summary): " + entry.text;
-    if ([...parts, line].join("\n").length > 1400) {
-      parts.push("[Earlier selections omitted for length]");
-      break;
-    }
     parts.push(line);
   }
   return parts.join("\n");

@@ -4,7 +4,14 @@ import {
   summarizeReply,
   type FollowUp,
 } from "./followup.ts";
-import { brief, revision, type Tracker } from "./tracker.ts";
+import {
+  compose,
+  scopeOf,
+  suggest,
+  type Memory,
+  type Audit,
+} from "./memory.ts";
+import { revision, type Tracker } from "./tracker.ts";
 import type { Figures } from "./aetna.ts";
 import type { Snapshot } from "./profile.ts";
 import {
@@ -45,7 +52,8 @@ type Turn = {
   at: number;
 };
 type Mode = "phone" | "simulation";
-type Attempt = {
+export type Attempt = {
+  audit?: Audit;
   navigationModel?: string;
   followUp?: FollowUp;
   id: string;
@@ -71,7 +79,8 @@ type Attempt = {
     responses: number;
   };
 };
-type Case = {
+export type Case = {
+  memory?: Memory;
   tracker?: Tracker;
   aetna?: Figures;
   id: string;
@@ -146,7 +155,52 @@ export class History {
     ]).toString();
   }
   get(id: string): Case {
-    return JSON.parse(this.read(id, "case.json.enc"));
+    const c: Case = JSON.parse(this.read(id, "case.json.enc"));
+    this.prepare(c);
+    return c;
+  }
+  private prepare(c: Case) {
+    c.memory = compose(c, "phone");
+    c.context = c.memory.text;
+  }
+  preview(c: Case, filter: (s: string) => string) {
+    const memory = compose(c, "phone", filter);
+    return {
+      ...c,
+      context: memory.text,
+      memory,
+      navigationMemory: compose(c, "navigation"),
+      draft: filter(suggest(c)),
+    };
+  }
+  checkpoint(
+    id: string,
+    data: Record<string, unknown>,
+    filter: (s: string) => string,
+  ) {
+    const c = this.get(id);
+    const call = c.calls.find((x) => x.id === data.call);
+    if (
+      !call ||
+      !call.ended ||
+      scopeOf(call) !== "phone" ||
+      c.memory?.through !== call.id ||
+      typeof data.text !== "string" ||
+      !data.text.trim() ||
+      data.text.length > 5000
+    )
+      throw Error("Invalid checkpoint");
+    const audit = (call.audit ??= { scope: "phone", reviews: [] });
+    if (data.revision !== audit.reviews.length) throw Error("Stale checkpoint");
+    const previous = c.calls.find(
+      (x) => x !== call && x.audit?.scope === "phone" && x.audit.reviews.length,
+    );
+    audit.reviews.push({
+      at: Date.now(),
+      text: redact(filter(data.text.trim())),
+      previous: previous?.id,
+    });
+    this.save(c, call);
   }
   attachment(id: string, item: string) {
     const c = this.get(id);
@@ -224,9 +278,22 @@ export class History {
     c.note = redact(note).slice(0, 1200);
     this.save(c);
   }
-  begin(id: string, mode: Mode, consent: boolean, snapshot?: Snapshot) {
+  begin(
+    id: string,
+    mode: Mode,
+    consent: boolean,
+    snapshot?: Snapshot,
+    navigation = false,
+  ) {
     const c = this.get(id);
+    const scope = navigation ? "navigation" : mode;
+    const before = compose(
+      c,
+      scope,
+      scope === "phone" ? snapshot?.scrub : undefined,
+    );
     const call: Attempt = {
+      audit: { scope, before, reviews: [] },
       id: randomUUID(),
       mode,
       introduce:
@@ -279,52 +346,21 @@ export class History {
           : null,
       };
     }
-    const past = c.calls.filter(
-      (x) => x.mode === "phone" && x.ended && !x.navigationModel,
-    );
-    const references = past
-      .filter((x, i) => i >= 2 || !x.summary)
-      .flatMap((x) =>
-        x.turns.flatMap((t, i) =>
-          t.speaker === "Billing" &&
-          /reference|case number|claim number|deadline|due date|follow up/i.test(
-            t.text,
-          )
-            ? [x.id.slice(0, 8) + " #" + (i + 1) + " " + t.text.slice(0, 180)]
-            : [],
-        ),
-      )
-      .slice(0, 6);
-    const recent = past
-      .filter((x) => x.summary)
-      .slice(0, 6)
-      .map(
-        (x) =>
-          new Date(x.started).toISOString() +
-          " " +
-          x.id.slice(0, 8) +
-          " " +
-          x.status +
-          (x.gaps.length ? " (partial)" : "") +
-          "\n" +
-          x.summary,
-      );
-    c.context = [
-      c.note && "Owner notes (corrections take priority): " + c.note,
-      brief(c.tracker),
-      ...references,
-      ...recent,
-    ]
-      .filter(Boolean)
-      .join("\n")
-      .slice(0, 4000);
+    this.prepare(c);
+    if (call && status) {
+      const audit = (call.audit ??= { scope: scopeOf(call), reviews: [] });
+      audit.after = compose(c, audit.scope);
+    }
     this.write(c.id, "case.json.enc", JSON.stringify(c));
-    if (!call || status) this.write(c.id, "context.md.enc", c.context);
+    if (!call || status || call.ended)
+      this.write(c.id, "context.md.enc", c.context);
     if (call) {
       const prefix = "calls/" + call.id + "/";
       directory(join(this.file(c.id), "calls"));
       directory(join(this.file(c.id), prefix));
-      const { turns, summary, ...state } = call;
+      const { turns, summary, audit, ...state } = call;
+      if (audit)
+        this.write(c.id, prefix + "context.json.enc", JSON.stringify(audit));
       this.write(c.id, prefix + "status.json.enc", JSON.stringify(state));
       this.write(c.id, prefix + "transcript.json.enc", JSON.stringify(turns));
       if (status) this.write(c.id, prefix + "summary.md.enc", summary);
@@ -356,11 +392,7 @@ export class Journal {
     this.allowed = allowed;
   }
   get memory() {
-    return this.call.mode === "phone"
-      ? this.filter(this.c.context)
-      : (this.c.calls.find(
-          (x) => x.mode === "simulation" && x.ended && x.summary,
-        )?.summary ?? "");
+    return this.call.audit?.before?.text ?? "";
   }
   navigate(event: string) {
     if (this.call.ended || !this.allowed) return;

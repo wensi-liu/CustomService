@@ -232,6 +232,11 @@ test(
       .getByText(/AI assistant/)
       .first()
       .waitFor();
+    await page.locator("#history .audit summary").first().click();
+    assert.match(
+      await page.locator("#history .audit").first().innerText(),
+      /After call[\s\S]*H123/,
+    );
     await page.fill("#search", "What was the reference number?");
     await page
       .locator("#matches a")
