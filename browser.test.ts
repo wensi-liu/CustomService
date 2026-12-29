@@ -211,20 +211,25 @@ test(
     await page.click("#saveProfile");
     await page.waitForSelector("#profileDialog", { state: "hidden" });
     assert.equal(await page.isChecked("#share-name"), false);
-    // Polling must not reload the archive each second: only the transitions
-    // into and out of the call may refetch /history.
+    await page.click("#simulate");
+    await page.getByText("Simulating", { exact: true }).waitFor();
+    // Between two turns of a running call the dashboard polls /status several
+    // times. None of them may reload the archive; transitions are excluded
+    // from the window deliberately, since those do refetch once.
+    await page
+      .locator("#script")
+      .getByText(/AI assistant/)
+      .waitFor({ timeout: 8000 });
     let reloads = 0;
     const count = (r: { url(): string }) => {
       if (new URL(r.url()).pathname === "/history") reloads++;
     };
     page.on("request", count);
-    await page.click("#simulate");
-    await page.getByText("Simulating", { exact: true }).waitFor();
     await page.locator("#script").getByText(/H123/).waitFor({ timeout: 8000 });
+    page.off("request", count);
+    assert.equal(reloads, 0, "history reloaded mid-call");
     await page.click("#stop");
     await page.locator("#status").filter({ hasText: "Ended" }).waitFor();
-    page.off("request", count);
-    assert.ok(reloads <= 3, reloads + " history reloads during one simulation");
     await page.click("#replies .reviewReply");
     assert.equal(await page.inputValue("#replyReference"), "H123");
     await page.selectOption("#replyState", "Promised");
