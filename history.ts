@@ -54,7 +54,8 @@ type Turn = {
   at: number;
 };
 type Mode = "phone" | "simulation";
-export type Verdict = "human" | "machine" | "unknown";
+// A conflict is a machine reported after a person.
+export type Verdict = "human" | "machine" | "unknown" | "conflict";
 export type Attempt = {
   audit?: Audit;
   navigationModel?: string;
@@ -64,6 +65,8 @@ export type Attempt = {
   rates: Rates | null;
   answerDetection?: boolean;
   answer?: Verdict;
+  // Set only on screened calls: whether the assistant was allowed to speak.
+  released?: boolean;
   followUp?: FollowUp;
   id: string;
   mode: Mode;
@@ -390,6 +393,7 @@ export class History {
       rates: mode === "simulation" ? null : ratesFor(voice),
       // Navigation is meant to reach a machine, so only other calls screen.
       answerDetection: mode === "phone" && !navigation,
+      released: mode === "phone" && !navigation ? false : undefined,
       started: Date.now(),
       updated: Date.now(),
       estimate: { twilio: null, detection: null, openai: null },
@@ -516,10 +520,12 @@ export class Journal {
   }
   // Operational outcome only, so it is recorded with or without consent.
   answered(verdict: Verdict) {
-    // Once a person has answered, no later verdict relabels the call.
-    if (this.call.ended || ["human", verdict].includes(this.call.answer ?? ""))
-      return;
+    if (this.call.ended || this.call.answer === verdict) return;
     this.call.answer = verdict;
+    if (verdict === "conflict" && this.call.released)
+      this.call.gaps.push(
+        "Answer detection conflict. The call may have reached a recording.",
+      );
     this.checkpoint();
   }
   checkpoint(milestone = false) {

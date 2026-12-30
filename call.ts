@@ -118,8 +118,14 @@ export class Calls {
   // Hold the voice session until Twilio confirms a person, so a greeting can
   // never reach voicemail. Without a verdict the call ends unspoken.
   whenAnswered(run: () => void) {
-    if (!this.screened || this.human) return run();
-    this.waiting = run;
+    if (!this.screened) return run();
+    const release = () => {
+      // Saved with the next checkpoint. A crash before that asks for review.
+      if (this.journal) this.journal.call.released = true;
+      run();
+    };
+    if (this.human) return release();
+    this.waiting = release;
     this.gate = setTimeout(() => {
       this.record("unknown");
       void this.stop(unconfirmed);
@@ -135,8 +141,12 @@ export class Calls {
   }
   answered(path: string, sid: string, by: string) {
     if (!sid || sid !== this.sid || path !== this.path) return;
-    const verdict =
+    let verdict: Verdict =
       by === "human" ? by : machine.includes(by) ? "machine" : "unknown";
+    // After a person, an inconclusive verdict adds nothing. A machine verdict
+    // still ends the call, because approved details could reach a recording.
+    if (this.human && verdict === "unknown") return;
+    if (this.human && verdict === "machine") verdict = "conflict";
     this.record(verdict);
     // Navigation expects an automated menu, which has its own speech limits.
     if (!this.screened) return;
@@ -144,10 +154,11 @@ export class Calls {
       return void this.stop(
         "Voicemail answered. Ended without leaving a message.",
       );
-    if (verdict === "unknown") {
-      if (!this.human) void this.stop(unconfirmed);
-      return;
-    }
+    if (verdict === "conflict")
+      return void this.stop(
+        "Detection reported a person, then voicemail. Ended as a precaution.",
+      );
+    if (verdict === "unknown") return void this.stop(unconfirmed);
     this.human = true;
     clearTimeout(this.gate);
     const run = this.waiting;

@@ -211,7 +211,8 @@ function render() {
         node(
           "p",
           "Answered by · " +
-            (x.answer === "human" ? "person" : x.answer) +
+            ({ human: "person", conflict: "person, then machine" }[x.answer] ??
+              x.answer) +
             " · Twilio detection",
           "muted",
         ),

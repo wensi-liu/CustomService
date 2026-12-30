@@ -331,22 +331,105 @@ test("a call screened out before any conversation leaves case memory unchanged",
       await calls.stop();
     }
 });
-test("a conversation cut short after a person answered still needs review", async (t) => {
-  const { db, id } = fixture(t);
+// One earlier call waiting for a reply, then a new connected attempt.
+async function screening(t: test.TestContext) {
+  const f = fixture(t);
+  const earlier = f.db.begin(f.id, "phone", true);
+  earlier.turn("1", "Billing", "We will email the decision by 2027-04-07.");
+  earlier.finish("Ended");
+  const before = f.db.get(f.id).memory!;
+  assert.match(before.status, /Waiting/);
+  let hangups = 0,
+    released = 0;
   const calls = new Calls(
     "owner",
     async () => "CA",
-    async () => {},
+    async () => {
+      hangups++;
+    },
   );
-  calls.journal = db.begin(id, "phone", true);
+  const log = (calls.journal = f.db.begin(f.id, "phone", true));
   await calls.start("owner", { confirm: true });
+  t.after(() => calls.stop());
   const path = calls.path!;
-  calls.attach(path, "CA");
-  // Later verdicts cannot relabel a call that already reached a person.
-  for (const by of ["human", "unknown", "machine_start"])
-    calls.answered(path, "CA", by);
+  assert.ok(calls.attach(path, "CA"));
+  calls.whenAnswered(() => released++);
+  return {
+    ...f,
+    calls,
+    log,
+    path,
+    before,
+    hangups: () => hangups,
+    released: () => released,
+  };
+}
+test("hanging up during screening leaves memory unchanged and the next call ready", async (t) => {
+  const endings: ((calls: Calls, path: string, db: History) => unknown)[] = [
+    (calls, path) => calls.completed(path, "CA", "completed"),
+    (calls) => calls.stop(),
+    (calls, _, db) => desk(db, calls, "owner", "/withdraw", "owner", {}),
+  ];
+  for (const end of endings) {
+    const { db, id, calls, path, before, released } = await screening(t);
+    await end(calls, path, db);
+    assert.equal(calls.path, undefined);
+    assert.equal(released(), 0);
+    const saved = db.get(id);
+    assert.deepEqual(saved.memory, before);
+    assert.equal(saved.calls.length, 2);
+    assert.ok(saved.calls[0].estimate.twilio);
+    assert.equal(saved.calls[0].estimate.detection, 0.0075);
+    const next = await desk(db, calls, "owner", "/confirm-test", "owner", {
+      id,
+      confirm: true,
+      consent: true,
+      context: saved.context,
+      quote: quoteFor(model, seconds, "owner").id,
+    });
+    assert.equal(next.code, 201);
+    await calls.stop();
+  }
+});
+test("real gaps and crashes during screening still need review", async (t) => {
+  const gap = await screening(t);
+  gap.log.gap("Missing audio");
+  await gap.calls.stop();
+  assert.ok(gap.db.get(gap.id).memory!.issues.length);
+  const crash = await screening(t);
+  const restored = new History(crash.root, crash.key).get(crash.id);
+  assert.equal(restored.calls[0].status, "Interrupted");
+  assert.ok(restored.memory!.issues.length);
+});
+test("a conversation cut short after a person answered still needs review", async (t) => {
+  const { db, id, calls, path, released } = await screening(t);
+  // An inconclusive verdict adds nothing once a person has answered.
+  for (const by of ["human", "unknown"]) calls.answered(path, "CA", by);
+  assert.equal(released(), 1);
+  assert.equal(calls.status, "Connected");
   await calls.stop();
   const saved = db.get(id);
   assert.equal(saved.calls[0].answer, "human");
+  assert.ok(saved.memory!.issues.length);
+});
+test("a machine verdict after a person ends the call and records the conflict", async (t) => {
+  const { db, id, calls, log, path, hangups } = await screening(t);
+  calls.answered(path, "CA", "human");
+  log.turn("rep", "Billing", "Billing, reference R8.");
+  calls.answered(path, "CA", "machine_start");
+  calls.answered(path, "CA", "machine_start");
+  await new Promise((resolve) => setImmediate(resolve));
+  assert.equal(hangups(), 1);
+  const saved = db.get(id),
+    call = saved.calls[0];
+  assert.equal(call.answer, "conflict");
+  assert.equal(call.status, calls.status);
+  assert.match(call.status, /person, then voicemail/);
+  assert.doesNotMatch(call.status, /without/);
+  assert.deepEqual(
+    call.turns.map((x) => x.text),
+    ["Billing, reference R8."],
+  );
+  assert.ok(call.gaps.some((g) => /conflict/i.test(g)));
   assert.ok(saved.memory!.issues.length);
 });

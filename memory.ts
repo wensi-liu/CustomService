@@ -25,15 +25,16 @@ export function scopeOf(x: Attempt): Scope {
       : x.mode)
   );
 }
-// Screening ended the call before anyone spoke, so there is nothing to review
-// or carry forward. Damaged or interrupted records still need a review.
+// Screening never released the conversation, so nobody was spoken to or
+// transcribed and there is nothing to review or carry forward. Real gaps,
+// damaged files and crashes still need a review.
+const consent = ["Transcription disabled", "Owner stopped transcription"];
 function unspoken(x: Attempt) {
   return (
-    x.answerDetection === true &&
-    (x.answer === "machine" || x.answer === "unknown") &&
+    x.released === false &&
     !x.turns.length &&
     x.status !== "Interrupted" &&
-    x.gaps.every((g) => g === "Transcription disabled")
+    x.gaps.every((g) => consent.includes(g))
   );
 }
 function interrupted(x: Attempt) {
