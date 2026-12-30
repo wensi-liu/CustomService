@@ -2,7 +2,7 @@ import { Menu, describe } from "./menu.ts";
 import { validatedFigures } from "./aetna.ts";
 import type { Profile, Snapshot } from "./profile.ts";
 import { control } from "./web.ts";
-import { model, quoteFor } from "./pricing.ts";
+import { models, liveModel, quoteFor } from "./pricing.ts";
 import { sameKey, seconds, type Calls } from "./call.ts";
 import { refusal, type History } from "./history.ts";
 export async function desk(
@@ -100,13 +100,18 @@ export async function desk(
       return { code: 200 };
     }
     const simulation = path === "/simulate";
+    const selected = simulation
+      ? undefined
+      : models.find((name) => quoteFor(name, seconds, to).id === data.quote);
     const preview = simulation ? undefined : db.preview(db.get(id), filter);
     if (
       !simulation &&
       (!to ||
         data.confirm !== true ||
         data.context !== preview?.context ||
-        data.quote !== quoteFor(model, seconds, to).id ||
+        !selected ||
+        (selected === liveModel &&
+          (data.menu === true || data.ticket !== undefined)) ||
         !!preview?.memory.issues.length ||
         typeof data.consent !== "boolean")
     )
@@ -133,6 +138,8 @@ export async function desk(
       simulation ? "simulation" : "phone",
       simulation || data.consent === true,
       snapshot,
+      false,
+      selected,
     ));
     if (menu) log.navigate("Listening for menu");
     if (simulation && menu) {

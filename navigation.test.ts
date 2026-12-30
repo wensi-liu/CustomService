@@ -45,7 +45,10 @@ function setup(t: test.TestContext) {
 test("navigation streams audio to Mini without case context and waits for confirmed playback", (t) => {
   const { db, log, ai, phone, stops, b, answer } = setup(t);
   assert.doesNotMatch(JSON.stringify(ai), /PRIVATE-CONTEXT/);
-  b.ai({ type: "session.updated", session: { model: "gpt-realtime-mini" } });
+  b.ai({
+    type: "session.updated",
+    session: { model: "gpt-realtime-2.1-mini" },
+  });
   b.phone({ event: "media", media: { payload: "AA==" } });
   assert.equal(ai.at(-1).type, "input_audio_buffer.append");
   b.ai({
@@ -91,20 +94,23 @@ test("no audio released for private or unexpected replies, model mismatch or rep
     "",
   ]) {
     const { b, phone, stops, answer } = setup(t);
-    b.ai({ type: "session.updated", session: { model: "gpt-realtime-mini" } });
+    b.ai({
+      type: "session.updated",
+      session: { model: "gpt-realtime-2.1-mini" },
+    });
     answer("a", text);
     assert.equal(phone.length, 0);
     assert.equal(stops.length, 1);
   }
   const { b, stops, answer, phone } = setup(t);
-  b.ai({ type: "session.updated", session: { model: "gpt-realtime" } });
+  b.ai({ type: "session.updated", session: { model: "gpt-realtime-2.1" } });
   answer("a", "Claims.");
   assert.equal(phone.length, 0);
   assert.equal(stops.length, 1);
   const repeat = setup(t);
   repeat.b.ai({
     type: "session.updated",
-    session: { model: "gpt-realtime-mini" },
+    session: { model: "gpt-realtime-2.1-mini" },
   });
   repeat.answer("a", "Representative.");
   repeat.b.phone({ event: "mark", mark: repeat.phone[1].mark });
@@ -136,7 +142,7 @@ test("a single local approval authorizes one isolated attempt and never retries"
   assert.equal(attempts, 0);
   assert.equal(await run("owner", { confirm: "Aetna navigation only" }), 201);
   assert.deepEqual(calls.journal!.identity, {});
-  assert.equal(calls.journal!.call.navigationModel, "gpt-realtime-mini");
+  assert.equal(calls.journal!.call.navigationModel, "gpt-realtime-2.1-mini");
   await calls.stop();
   assert.equal(await run("owner", { confirm: "Aetna navigation only" }), 409);
   assert.equal(attempts, 1);
@@ -164,7 +170,10 @@ test("a machine verdict never ends navigation, in the menu or after a transfer",
     log,
     (reason) => void calls.stop(reason),
   );
-  b.ai({ type: "session.updated", session: { model: "gpt-realtime-mini" } });
+  b.ai({
+    type: "session.updated",
+    session: { model: "gpt-realtime-2.1-mini" },
+  });
   calls.answered(path, "CA", "machine_start");
   assert.equal(calls.status, "Connected");
   b.ai({
@@ -196,7 +205,10 @@ test("a machine verdict never ends navigation, in the menu or after a transfer",
 });
 test("wait through a paused greeting and persist the next prompt before requesting a decision", (t) => {
   const { b, ai, phone, answer, log, stops } = setup(t);
-  b.ai({ type: "session.updated", session: { model: "gpt-realtime-mini" } });
+  b.ai({
+    type: "session.updated",
+    session: { model: "gpt-realtime-2.1-mini" },
+  });
   assert.equal(ai[0].session.audio.input.turn_detection.create_response, false);
   const chunk = (id: string, text: string) => {
     b.ai({ type: "input_audio_buffer.speech_started", item_id: id });

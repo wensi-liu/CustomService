@@ -291,7 +291,18 @@ test(
     const idle = { status: "Ready", active: false, started: 0, seconds: 300 };
     await page.route("**/status", (r) =>
       new URL(r.request().url()).pathname === "/status"
-        ? r.fulfill({ json: { ...idle, to: "Test line", quote } })
+        ? r.fulfill({
+            json: {
+              ...idle,
+              to: "Test line",
+              quote,
+              quotes: {
+                "gpt-realtime-2.1-mini": quote,
+                "gpt-realtime-2.1": { id: "full", text: "Full quote" },
+                "gpt-live-1.2": { id: "live", text: "Live quote" },
+              },
+            },
+          })
         : r.continue(),
     );
     await page.route("**/profile/review", (r) =>
@@ -304,6 +315,13 @@ test(
     });
     const shows = (text: string) =>
       page.locator("#quote").filter({ hasText: text }).waitFor();
+    await shows("$1.23");
+    await page.selectOption("#voiceModel", "gpt-realtime-2.1");
+    await shows("Full quote");
+    await page.selectOption("#voiceModel", "gpt-live-1.2");
+    await shows("Live quote");
+    assert.ok(await page.isVisible("#liveHint"));
+    await page.selectOption("#voiceModel", "gpt-realtime-2.1-mini");
     await shows("$1.23");
     await page.check("#share-name");
     await page.click("#dial");

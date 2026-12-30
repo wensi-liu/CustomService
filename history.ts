@@ -12,7 +12,12 @@ import {
   type Audit,
 } from "./memory.ts";
 import { revision, type Tracker } from "./tracker.ts";
-import { model as voice, ratesFor, type Rates } from "./pricing.ts";
+import {
+  model as voice,
+  ratesFor,
+  historicalRates,
+  type Rates,
+} from "./pricing.ts";
 import type { Figures } from "./aetna.ts";
 import type { Snapshot } from "./profile.ts";
 import {
@@ -33,14 +38,38 @@ import {
 } from "node:fs";
 import { join } from "node:path";
 
+// Transcription can insert sentence breaks inside an identifier.
+// After punctuation consume only the resumed value. "One moment" and
+// "In 30 days" introduce ordinary sentences, while "H 12345" is an ID.
+const spokenDigit = String.raw`\b(?:zero|oh|one|two|three|four|five|six|seven|eight|nine)\b`;
+const digitGroup = String.raw`(?:\d+|${spokenDigit})`;
+const prefix = String.raw`(?:um+|uh+|erm+|it[’\x27]s|it\s+is)`;
+const identifier = String.raw`(?:(?:[a-z]{1,3}-?|[a-z]\s+)?\d+|${spokenDigit}[,\s-]+${digitGroup})(?:[,\s-]+${digitGroup})*`;
+const privateField = new RegExp(
+  String.raw`\b(?:dob|date of birth|social security|ssn|member id|password|passcode|verification code|account number)\b[^.!?]*(?:[.!?]+\s*(?:${prefix}[,\s]+)?${identifier})*`,
+  "gi",
+);
+const isolatedPrefix = new RegExp(String.raw`^\s*${prefix}[,\s]*$`, "i");
+
+export function continuesPrivateField(before: string, after: string) {
+  // Probe only the boundary while an isolated prefix awaits its value.
+  const filler = isolatedPrefix.test(after);
+  const joined = before + " " + after + (filler ? " 0" : "");
+  for (const m of joined.matchAll(privateField)) {
+    if (m.index < before.length && m.index + m[0].length > before.length)
+      return true;
+  }
+  return false;
+}
+
 export function redact(text: string) {
   return text
     .replace(/\S+@\S+/g, "[email]")
+    .replace(privateField, "[private]")
     .replace(
-      /\b(?:dob|date of birth|social security|ssn|member id|password|passcode|verification code|account number)\b[^.!?]*/gi,
-      "[private]",
+      /(?:(?:\d|\b(?:zero|oh|one|two|three|four|five|six|seven|eight|nine)\b)[ ,.()\/-]*){7,}/gi,
+      "[digits] ",
     )
-    .replace(/(?:\d[ .()\/-]*){7,}/g, "[digits] ")
     .replace(
       /(?:\b(?:zero|oh|one|two|three|four|five|six|seven|eight|nine)\b[ ,.-]*){4,}/gi,
       "[digits] ",
@@ -67,6 +96,8 @@ export type Attempt = {
   answer?: Verdict;
   // Set only on screened calls: whether the assistant was allowed to speak.
   released?: boolean;
+  liveStarted?: number;
+  liveEnded?: number;
   followUp?: FollowUp;
   id: string;
   mode: Mode;
@@ -372,6 +403,7 @@ export class History {
     consent: boolean,
     snapshot?: Snapshot,
     navigation = false,
+    selected: string = voice,
   ) {
     const c = this.get(id);
     const scope = navigation ? "navigation" : mode;
@@ -389,8 +421,8 @@ export class History {
         mode === "phone" &&
         !!snapshot.fields.name,
       approvedFields: Object.keys(snapshot?.fields ?? {}),
-      model: mode === "simulation" ? null : voice,
-      rates: mode === "simulation" ? null : ratesFor(voice),
+      model: mode === "simulation" ? null : selected,
+      rates: mode === "simulation" ? null : ratesFor(selected),
       // Navigation is meant to reach a machine, so only other calls screen.
       answerDetection: mode === "phone" && !navigation,
       released: mode === "phone" && !navigation ? false : undefined,
@@ -430,7 +462,8 @@ export class History {
     const u = call.usage;
     const elapsed = call.connected ? call.updated - call.connected : 0;
     // Attempts saved before rates were recorded ran on the pilot Mini card.
-    const r = (call.rates ??= ratesFor((call.model ??= voice)));
+    call.model ??= "gpt-realtime-mini";
+    const r = (call.rates ??= historicalRates(call.model));
     call.estimate = {
       twilio: call.connected
         ? Math.max(1, Math.ceil(elapsed / 60000)) * r.minute
@@ -442,13 +475,19 @@ export class History {
         : call.connected || call.answer
           ? r.detection
           : null,
-      openai: u.responses
-        ? (r.audioIn * u.audioIn +
-            r.audioOut * u.audioOut +
-            r.textIn * (u.input - u.audioIn) +
-            r.textOut * (u.output - u.audioOut)) /
-          1e6
-        : null,
+      openai: r.activeMinute
+        ? call.liveStarted
+          ? (Math.max(0, (call.liveEnded ?? call.updated) - call.liveStarted) *
+              r.activeMinute) /
+            60000
+          : null
+        : u.responses
+          ? (r.audioIn * u.audioIn +
+              r.audioOut * u.audioOut +
+              r.textIn * (u.input - u.audioIn) +
+              r.textOut * (u.output - u.audioOut)) /
+            1e6
+          : null,
     };
   }
   private attemptFiles(c: Case, call: Attempt, status?: string) {
@@ -542,9 +581,8 @@ export class Journal {
     this.allowed = false;
     this.gap("Owner stopped transcription");
   }
-  stamp(id: string) {
-    if (id && this.allowed && !this.times.has(id))
-      this.times.set(id, Date.now());
+  stamp(id: string, at = Date.now()) {
+    if (id && this.allowed && !this.times.has(id)) this.times.set(id, at);
   }
   turn(id: string, speaker: Turn["speaker"], text: string) {
     if (
