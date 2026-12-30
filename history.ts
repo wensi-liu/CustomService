@@ -38,13 +38,23 @@ import {
 } from "node:fs";
 import { join } from "node:path";
 
+// Transcription can insert sentence breaks inside an identifier.
+const privateField =
+  /\b(?:dob|date of birth|social security|ssn|member id|password|passcode|verification code|account number)\b[^.!?]*(?:[.!?]+\s*(?=\d|[a-z]+[- ]?\d|(?:zero|oh|one|two|three|four|five|six|seven|eight|nine)\b)[^.!?]+)*/gi;
+
+export function continuesPrivateField(before: string, after: string) {
+  const joined = before + " " + after;
+  for (const m of joined.matchAll(privateField)) {
+    if (m.index < before.length && m.index + m[0].length > before.length)
+      return true;
+  }
+  return false;
+}
+
 export function redact(text: string) {
   return text
     .replace(/\S+@\S+/g, "[email]")
-    .replace(
-      /\b(?:dob|date of birth|social security|ssn|member id|password|passcode|verification code|account number)\b[^.!?]*/gi,
-      "[private]",
-    )
+    .replace(privateField, "[private]")
     .replace(
       /(?:(?:\d|\b(?:zero|oh|one|two|three|four|five|six|seven|eight|nine)\b)[ ,.()\/-]*){7,}/gi,
       "[digits] ",

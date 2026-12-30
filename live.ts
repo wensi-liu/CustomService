@@ -1,4 +1,4 @@
-import type { Journal } from "./history.ts";
+import { continuesPrivateField, type Journal } from "./history.ts";
 import { writtenInstructions } from "./followup.ts";
 import { liveModel } from "./pricing.ts";
 type Send = (event: Record<string, unknown>) => void;
@@ -14,12 +14,7 @@ type Fragment = {
 // A pause can occur inside a number or just after a sensitive field name.
 // Keep the whole phrase together until the journal can redact it.
 function privateContinuation(before: string, after: string) {
-  if (
-    /\b(?:dob|date of birth|social security|ssn|member id|password|passcode|verification code|account number)\b[^.!?]*$/i.test(
-      before,
-    )
-  )
-    return true;
+  if (continuesPrivateField(before, after)) return true;
   return (
     /(?:\d|\b(?:zero|oh|one|two|three|four|five|six|seven|eight|nine))[, .()/-]*$/i.test(
       before,
@@ -89,25 +84,27 @@ export function liveBridge(
   // original transcript times for ordering. When silence was omitted,
   // anchor the next phrase to unused speech rather than inventing audio.
   const position = () => bytes / 8;
-  function align(f: Fragment): Range | undefined {
+  function align(f: Fragment, final: boolean): Range | undefined {
     if (f.playback) return f.playback;
-    const next = speech.find((r) => r.end > mappedEnd);
-    if (!next) return;
-    const available = Math.max(next.start, mappedEnd);
     const expected = f.start - offset;
-    let start = Math.max(available, expected);
-    if (
-      expected >= position() ||
-      (expected >= next.end &&
-        !speech.some((r) => r.start <= expected && r.end > expected))
-    ) {
-      start = available;
-    }
-    if (start >= position()) return;
-    const end = start + (f.end - f.start);
-    if (end > position()) return;
-    // A silent mark alone must never prove delivery.
-    if (!speech.some((r) => r.start < end && r.end > start)) return;
+    const duration = f.end - f.start;
+    // Only allow a single frame of drift at close. Never shorten a
+    // fragment to credit audio still queued for playback.
+    const tolerance =
+      final && pending.length === 1 && played === position() && duration >= 200
+        ? 20
+        : 0;
+    // Prefer the session timestamp, even if earlier unlabelled audio
+    // was acknowledged. A sparse fallback must start on fresh speech,
+    // never on the unused tail of a previously mapped phrase.
+    const matching = speech.find(
+      (r) => r.end > mappedEnd && r.start <= expected && expected < r.end,
+    );
+    const range = matching ?? speech.find((r) => r.start >= mappedEnd);
+    if (!range) return;
+    const start = matching ? Math.max(mappedEnd, expected) : range.start;
+    if (duration <= 0 || start + duration > range.end + tolerance) return;
+    const end = Math.min(range.end, start + duration);
     offset = f.start - start;
     mappedEnd = end;
     return (f.playback = { start, end });
@@ -126,7 +123,7 @@ export function liveBridge(
   function drain(final = false) {
     while (pending.length) {
       const f = pending[0];
-      const audio = align(f);
+      const audio = align(f, final);
       if (!final && (!audio || (audio.end > played && !omitted(audio)))) break;
       pending.shift();
       if (!audio || audio.end > played || omitted(audio)) {
@@ -195,9 +192,11 @@ export function liveBridge(
         // of quiet. Count samples rather than packets of variable length.
         const data = Buffer.from(payload, "base64");
         if (!audible(data)) {
-          callerSamples = 0;
           quietSamples += data.length;
-          if (quietSamples >= 160 * 8) interrupted = false;
+          if (quietSamples >= 160 * 8) {
+            callerSamples = 0;
+            interrupted = false;
+          }
         } else {
           quietSamples = 0;
           callerSamples += data.length;
@@ -257,7 +256,8 @@ export function liveBridge(
         if (voiced) {
           const start = position() - data.length / 8,
             last = speech.at(-1);
-          if (last && last.end === start) last.end = position();
+          if (last && last.end === start && start !== mappedEnd)
+            last.end = position();
           else speech.push({ start, end: position() });
         }
         marks.set(name, { end: position(), speech: voiced });

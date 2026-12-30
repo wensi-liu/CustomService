@@ -167,6 +167,9 @@ test("private identifiers stay redacted across long pauses and overlapping speec
   for (const [first, last] of [
     ["account number is one two three", "four five six"],
     ["member id is", "H12345"],
+    ["My account number is 1234.", "56789."],
+    ["My member ID is.", "H12345."],
+    ["My SSN is?", "one two three."],
     ["one two three", "four five six"],
     ["password is", "violetcloud"],
     ["one two three", "45678"],
@@ -206,4 +209,57 @@ test("a 300 ms acknowledgement preserves playback and sustained speech clears on
   sound(b, 600);
   assert.equal(events.filter((e) => e.event === "clear").length, 2);
   assert.equal(finish().calls[0].turns[0].text, "Still playing");
+});
+
+test("a previous speech tail cannot confirm a later phrase", (t) => {
+  for (const timing of ["missing", "queued", "late", "played"]) {
+    const { audio, b, say, finish } = setup(t);
+    b.phone(audio(3000, 255));
+    b.phone(audio(1000));
+    say("output", "First", 3000, 3950);
+    b.phone(audio(2000, 255));
+    if (timing === "queued") audio(1000);
+    say("output", "Unheard", 5990, 6490);
+    if (timing === "late") audio(1000);
+    if (timing === "played") b.phone(audio(1000));
+    const saved = finish();
+    if (timing === "played") assert.match(saved.context, /Unheard/);
+    else {
+      assert.doesNotMatch(JSON.stringify(saved), /Unheard/);
+      assert.ok(saved.calls[0].gaps.length);
+    }
+  }
+});
+test("final timing drift is allowed only for fully acknowledged speech", (t) => {
+  for (const queued of [false, true]) {
+    const { audio, b, say, finish } = setup(t);
+    b.phone(audio(980));
+    say("output", "Last", 3000, 4000);
+    if (queued) audio(20);
+    assert.equal(finish().calls[0].turns.length, queued ? 0 : 1);
+  }
+});
+test("brief dips preserve caller speech while a full pause resets it", (t) => {
+  const { audio, b, events, finish } = setup(t);
+  audio(4000);
+  sound(b, 300);
+  sound(b, 160, 255);
+  for (let i = 0; i < 10; i++) {
+    sound(b, 260);
+    sound(b, 40, 255);
+    assert.equal(
+      events.filter((e) => e.event === "clear").length,
+      i === 0 ? 0 : 1,
+    );
+  }
+  finish();
+});
+
+test("earlier unlabelled speech cannot override a matching queued phrase", (t) => {
+  const { audio, b, say, finish } = setup(t);
+  b.phone(audio(500));
+  b.phone(audio(500, 255));
+  audio(500);
+  say("output", "Queued", 1000, 1500);
+  assert.equal(finish().calls[0].turns.length, 0);
 });
