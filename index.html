@@ -396,6 +396,18 @@
               name in the opening greeting</label
             >
           </div>
+          <label
+            >Phone test model<select id="voiceModel">
+              <option value="gpt-realtime-mini">Realtime Mini (default)</option>
+              <option value="gpt-realtime">Realtime</option>
+              <option value="gpt-live-1.2">GPT-Live 1.2 (experimental)</option>
+            </select></label
+          >
+          <p id="liveHint" hidden>
+            Voice only. Leave profile fields and keypad navigation off. After
+            screening, say hello again to begin. Active time includes ringing
+            and holds.
+          </p>
           <p id="quote"></p>
           <label class="row"
             ><input type="checkbox" id="consent" />I consent to saving a text

@@ -1,6 +1,8 @@
 import { navigationBridge } from "./navigation.ts";
 import { WebSocket } from "ws";
-import { Calls, bridge, model } from "./call.ts";
+import { liveBridge } from "./live.ts";
+import { liveModel } from "./pricing.ts";
+import { Calls, bridge } from "./call.ts";
 export function connect(
   phone: WebSocket,
   calls: Calls,
@@ -175,6 +177,7 @@ export function prepareVoice(
   if (!log?.call.audit || !path)
     return Promise.resolve("Missing approved context");
   const audit = log.call.audit;
+  const live = log.call.model === liveModel;
   return new Promise((resolve) => {
     const socket = open();
     let session: ReturnType<typeof bridge> | undefined;
@@ -192,9 +195,18 @@ export function prepareVoice(
       if (closed) return;
       closed = true;
       clearTimeout(timeout);
-      session?.close();
-      socket.close();
-      if (!approved) resolve("Context not confirmed");
+      if (live && log?.call.liveStarted) log.call.liveEnded = Date.now();
+      try {
+        session?.close();
+      } finally {
+        try {
+          if (live && approved && socket.readyState === 1)
+            socket.send(JSON.stringify({ type: "session.close" }));
+        } finally {
+          socket.close();
+          if (!approved) resolve("Context not confirmed");
+        }
+      }
     }
     function fail(message = providerFailure()) {
       if (closed || calls.path !== path) return;
@@ -211,24 +223,26 @@ export function prepareVoice(
       if (closed || calls.path !== path) return close();
       try {
         const send = (event: Record<string, unknown>) => {
-          if (event.type === "session.update")
+          if (event.type === "session.update" || event.type === "session.start")
             instructions = (event.session as { instructions: string })
               .instructions;
           socket.send(JSON.stringify(event));
         };
         const audio = (event: Record<string, unknown>) => deliver?.(event);
-        session = log.call.navigationModel
-          ? navigationBridge("", send, audio, log, fail)
-          : bridge(
-              "",
-              send,
-              audio,
-              log,
-              log.call.navigation ||
-                (log.allowed && Object.keys(log.identity).length)
-                ? fail
-                : undefined,
-            );
+        session = live
+          ? liveBridge(send, audio, log, fail)
+          : log.call.navigationModel
+            ? navigationBridge("", send, audio, log, fail)
+            : bridge(
+                "",
+                send,
+                audio,
+                log,
+                log.call.navigation ||
+                  (log.allowed && Object.keys(log.identity).length)
+                  ? fail
+                  : undefined,
+              );
       } catch {
         fail();
       }
@@ -241,7 +255,26 @@ export function prepareVoice(
           return fail(
             providerFailure(msg.error ?? msg.response?.status_details?.error),
           );
-        if (msg.type === "session.updated") {
+        if (
+          live &&
+          [
+            "session.closed",
+            "session.error",
+            "session.delegation.created",
+          ].includes(msg.type)
+        )
+          return fail("Live session ended or requested unsupported delegation");
+        if (msg.type === (live ? "session.started" : "session.updated")) {
+          if (live) {
+            log.call.liveStarted = Date.now();
+            if (
+              msg.session?.status !== "active" ||
+              msg.session.audio?.format?.type !== "audio/pcmu" ||
+              msg.session.audio.format.rate !== 8000 ||
+              msg.session.delegation?.type !== "client"
+            )
+              return fail("Live session settings were not confirmed");
+          }
           if (
             !session ||
             approved ||
@@ -249,7 +282,7 @@ export function prepareVoice(
             msg.session?.instructions !== instructions ||
             msg.session.model !== log.call.model
           )
-            return fail("Realtime did not confirm the complete context");
+            return fail("Voice model did not confirm the complete context");
           ack = msg;
           audit.loaded = Date.now();
           log.checkpoint();

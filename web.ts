@@ -1,7 +1,7 @@
 import twilio from "twilio";
 import type { IncomingMessage, ServerResponse } from "node:http";
 import { Calls, detectionSeconds, model, sameKey, seconds } from "./call.ts";
-import { quoteFor } from "./pricing.ts";
+import { models, quoteFor } from "./pricing.ts";
 
 const callbackPath = /^\/(status|amd)(\/media\/[a-f0-9-]{36})$/;
 // Detect voicemail in the background. Speech waits for the verdict locally.
@@ -101,6 +101,11 @@ export async function control(
   return {
     code,
     to,
+    quotes: to
+      ? Object.fromEntries(
+          models.map((name) => [name, quoteFor(name, seconds, to)]),
+        )
+      : undefined,
     quote: to ? quoteFor(model, seconds, to) : undefined,
     seconds,
     status: calls.status,

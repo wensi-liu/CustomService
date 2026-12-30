@@ -74,7 +74,11 @@ import { checkRealtime, prepareVoice } from "./stream.ts";
 
 // The production path: a verified session is ready before Twilio dials, with
 // the approved-name greeting enabled.
-async function dialed(t: test.TestContext, consent = true) {
+async function dialed(
+  t: test.TestContext,
+  consent = true,
+  selected = "gpt-realtime-mini",
+) {
   const root = mkdtempSync(join(tmpdir(), "screen-"));
   t.after(() => rmSync(root, { recursive: true, force: true }));
   const db = new History(root, randomBytes(32));
@@ -97,11 +101,18 @@ async function dialed(t: test.TestContext, consent = true) {
     },
     () => prepareVoice(() => ai as unknown as WebSocket, calls),
   );
-  calls.journal = db.begin(db.create("Demo").id, "phone", consent, {
-    fields: { name: "Olive Example" },
-    introduce: true,
-    scrub: (s: string) => s,
-  });
+  calls.journal = db.begin(
+    db.create("Demo").id,
+    "phone",
+    consent,
+    {
+      fields: { name: "Olive Example" },
+      introduce: true,
+      scrub: (s: string) => s,
+    },
+    false,
+    selected,
+  );
   const log = calls.journal;
   const starting = calls.start("key", { confirm: true });
   t.after(() => calls.stop());
@@ -111,7 +122,7 @@ async function dialed(t: test.TestContext, consent = true) {
     JSON.stringify({
       type: "session.updated",
       session: {
-        model: "gpt-realtime-mini",
+        model: selected,
         instructions: ai.sent[0].session.instructions,
       },
     }),
@@ -242,4 +253,141 @@ test("a failed connection checkpoint hangs up once and clears the session", asyn
   assert.equal(calls.prepared, undefined);
   assert.notEqual(calls.status, "Connected");
   assert.equal(greetings(), 0);
+});
+
+test("Live validates instructions before dialing, streams PCMU and records only played speech", async (t) => {
+  const root = mkdtempSync(join(tmpdir(), "live-"));
+  t.after(() => rmSync(root, { recursive: true, force: true }));
+  const db = new History(root, randomBytes(32)),
+    id = db.create("Demo").id;
+  db.note(id, "Ask about H123");
+  const sent: any[] = [],
+    played: any[] = [];
+  const ws = Object.assign(new EventEmitter(), {
+    send(s: string) {
+      sent.push(JSON.parse(s));
+    },
+    close() {},
+  });
+  const calls: Calls = new Calls(
+    "key",
+    async () => "CA",
+    async () => {},
+    () => prepareVoice(() => ws as unknown as WebSocket, calls),
+  );
+  calls.journal = db.begin(id, "phone", true, undefined, false, "gpt-live-1.2");
+  t.after(() => calls.stop());
+  const ready = calls.start("key", { confirm: true });
+  ws.emit("open");
+  assert.equal(sent[0].type, "session.start");
+  assert.match(sent[0].session.instructions, /H123/);
+  const emit = (e: any) => ws.emit("message", JSON.stringify(e));
+  emit({
+    type: "session.started",
+    session: { ...sent[0].session, status: "active" },
+  });
+  assert.equal(await ready, 201);
+  const bridge = calls.prepared!("M", (e) => played.push(e));
+  bridge.phone({ event: "media", media: { payload: "AA==" } });
+  assert.equal(sent.at(-1).type, "session.input_audio.append");
+  emit({
+    type: "session.input_transcript.delta",
+    delta: "Hello",
+    start_ms: 0,
+    end_ms: 40,
+  });
+  emit({
+    type: "session.output_audio.delta",
+    delta: "AA==",
+    start_ms: 40,
+    end_ms: 100,
+  });
+  emit({
+    type: "session.output_transcript.delta",
+    delta: "Hi",
+    start_ms: 40,
+    end_ms: 100,
+  });
+  bridge.phone(played.at(-1));
+  emit({
+    type: "session.output_audio.delta",
+    delta: "AA==",
+    start_ms: 100,
+    end_ms: 180,
+  });
+  emit({
+    type: "session.output_transcript.delta",
+    delta: "unheard",
+    start_ms: 100,
+    end_ms: 180,
+  });
+  await calls.stop();
+  const call = db.get(id).calls[0];
+  assert.deepEqual(
+    call.turns.map((x) => x.text),
+    ["Hello", "Hi"],
+  );
+  assert.ok(call.gaps.length);
+  assert.ok(call.estimate.openai !== null);
+});
+
+test("a mismatched Live acknowledgement stops before dialing without fallback", async (t) => {
+  const root = mkdtempSync(join(tmpdir(), "mismatch-"));
+  t.after(() => rmSync(root, { recursive: true, force: true }));
+  const db = new History(root, randomBytes(32));
+  let request: any,
+    attempts = 0;
+  const ws = Object.assign(new EventEmitter(), {
+    send(raw: string) {
+      request = JSON.parse(raw);
+    },
+    close() {},
+  });
+  const calls: Calls = new Calls(
+    "key",
+    async () => {
+      attempts++;
+      return "CA";
+    },
+    async () => {},
+    () => prepareVoice(() => ws as unknown as WebSocket, calls),
+  );
+  calls.journal = db.begin(
+    db.create("mismatch").id,
+    "phone",
+    true,
+    undefined,
+    false,
+    "gpt-live-1.2",
+  );
+  const ready = calls.start("key", { confirm: true });
+  ws.emit("open");
+  ws.emit(
+    "message",
+    JSON.stringify({
+      type: "session.started",
+      session: {
+        ...request.session,
+        status: "active",
+        instructions: "missing",
+      },
+    }),
+  );
+  assert.equal(await ready, 503);
+  assert.equal(attempts, 0);
+  assert.equal(calls.path, undefined);
+});
+
+test("full Realtime uses the selected session and still waits for a person", async (t) => {
+  const { calls, path, attach, greetings, log } = await dialed(
+    t,
+    true,
+    "gpt-realtime",
+  );
+  assert.equal(log.call.model, "gpt-realtime");
+  attach();
+  assert.equal(greetings(), 0);
+  calls.answered(path, "CA", "human");
+  assert.equal(greetings(), 1);
+  await calls.stop();
 });

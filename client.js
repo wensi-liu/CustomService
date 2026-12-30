@@ -140,15 +140,17 @@ function render() {
                   (detection ? "~$" + detection.toFixed(4) : "unknown")
                 : "") +
               " · OpenAI " +
-              (u.responses ? "~$" + ai.toFixed(4) : "unknown") +
+              (x.estimate.openai != null ? "~$" + ai.toFixed(4) : "unknown") +
               " · " +
-              u.input +
-              " input / " +
-              u.output +
-              " output tokens"),
+              (x.liveStarted
+                ? Math.ceil(
+                    ((x.liveEnded ?? x.updated) - x.liveStarted) / 1000,
+                  ) + "s active audio"
+                : u.input + " input / " + u.output + " output tokens")),
         "muted",
       ),
     );
+    if (x.model) d.append(node("p", x.model, "muted"));
     if (x.latency?.count)
       d.append(
         node(
@@ -174,7 +176,7 @@ function render() {
       audit.append(
         node(
           "p",
-          "Realtime confirmed instructions · " +
+          "Voice model confirmed instructions · " +
             new Date(a.loaded).toLocaleString(),
         ),
       );
@@ -1169,8 +1171,9 @@ async function update(path, ticket, quote) {
       s.status === "Simulating"
         ? last?.turns.at(-1)?.text || "Dialing the test line…"
         : "";
-    el("quote").textContent =
-      s.quote?.text ?? "Paid calls disabled. See setup in README.md.";
+    availableQuotes = s.quotes ?? { "gpt-realtime-mini": s.quote };
+    showQuote();
+    select("voiceModel").disabled = active;
     for (const id of [
       "menuMode",
       "simulate",
@@ -1190,7 +1193,7 @@ async function update(path, ticket, quote) {
     for (const control of el("replies").querySelectorAll("button"))
       control.disabled = active;
     ownerPhone = s.to;
-    quoted = s.quote?.id ?? "";
+
     el("sharing").hidden = active || !profile.version;
     memoryControls();
     button("stop").disabled = !active;
@@ -1210,6 +1213,17 @@ form("login").onsubmit = async (e) => {
 };
 button("simulate").onclick = () => update("/simulate");
 button("stop").onclick = () => update("/stop");
+/** @type {Record<string,{id:string,text:string}|undefined>} */
+let availableQuotes = {};
+function showQuote() {
+  const name = select("voiceModel").value,
+    q = availableQuotes[name];
+  quoted = q?.id ?? "";
+  el("quote").textContent =
+    q?.text ?? "Paid calls disabled. See setup in README.md.";
+  el("liveHint").hidden = name !== "gpt-live-1.2";
+}
+select("voiceModel").onchange = showQuote;
 let profile = { version: "", fields: [], organizations: [] },
   ownerPhone = "",
   quoted = "",
@@ -1429,6 +1443,15 @@ button("dial").onclick = () => {
   ) {
     alert(
       "For keypad navigation, enable transcription and uncheck all profile fields.",
+    );
+    return;
+  }
+  if (
+    select("voiceModel").value === "gpt-live-1.2" &&
+    (fields.length || input("menuMode").checked)
+  ) {
+    alert(
+      "GPT-Live rehearsals require profile fields and keypad navigation to be off.",
     );
     return;
   }

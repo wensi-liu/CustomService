@@ -6,6 +6,7 @@ import { readFileSync } from "node:fs";
 import { randomBytes } from "node:crypto";
 import twilio from "twilio";
 import { WebSocket, WebSocketServer } from "ws";
+import { endpoint } from "./pricing.ts";
 import { Calls, model, sameKey, seconds } from "./call.ts";
 import { connect, prepareVoice } from "./stream.ts";
 import { openHistory } from "./storage.ts";
@@ -38,8 +39,8 @@ const enabled =
   );
 const client = enabled ? twilio(account, token, { timeout: 15000 }) : undefined;
 const key = randomBytes(24).toString("hex");
-const openRealtime = () =>
-  new WebSocket("wss://api.openai.com/v1/realtime?model=" + model, {
+const openRealtime = (): WebSocket =>
+  new WebSocket(endpoint(calls.journal?.call.model ?? ""), {
     headers: { Authorization: "Bearer " + api },
   });
 const calls: Calls = new Calls(

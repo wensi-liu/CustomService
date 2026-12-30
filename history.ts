@@ -67,6 +67,8 @@ export type Attempt = {
   answer?: Verdict;
   // Set only on screened calls: whether the assistant was allowed to speak.
   released?: boolean;
+  liveStarted?: number;
+  liveEnded?: number;
   followUp?: FollowUp;
   id: string;
   mode: Mode;
@@ -372,6 +374,7 @@ export class History {
     consent: boolean,
     snapshot?: Snapshot,
     navigation = false,
+    selected: string = voice,
   ) {
     const c = this.get(id);
     const scope = navigation ? "navigation" : mode;
@@ -389,8 +392,8 @@ export class History {
         mode === "phone" &&
         !!snapshot.fields.name,
       approvedFields: Object.keys(snapshot?.fields ?? {}),
-      model: mode === "simulation" ? null : voice,
-      rates: mode === "simulation" ? null : ratesFor(voice),
+      model: mode === "simulation" ? null : selected,
+      rates: mode === "simulation" ? null : ratesFor(selected),
       // Navigation is meant to reach a machine, so only other calls screen.
       answerDetection: mode === "phone" && !navigation,
       released: mode === "phone" && !navigation ? false : undefined,
@@ -442,13 +445,19 @@ export class History {
         : call.connected || call.answer
           ? r.detection
           : null,
-      openai: u.responses
-        ? (r.audioIn * u.audioIn +
-            r.audioOut * u.audioOut +
-            r.textIn * (u.input - u.audioIn) +
-            r.textOut * (u.output - u.audioOut)) /
-          1e6
-        : null,
+      openai: r.activeMinute
+        ? call.liveStarted
+          ? (Math.max(0, (call.liveEnded ?? call.updated) - call.liveStarted) *
+              r.activeMinute) /
+            60000
+          : null
+        : u.responses
+          ? (r.audioIn * u.audioIn +
+              r.audioOut * u.audioOut +
+              r.textIn * (u.input - u.audioIn) +
+              r.textOut * (u.output - u.audioOut)) /
+            1e6
+          : null,
     };
   }
   private attemptFiles(c: Case, call: Attempt, status?: string) {

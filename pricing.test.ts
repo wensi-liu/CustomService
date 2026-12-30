@@ -58,7 +58,7 @@ test("a stored attempt keeps its original rates when the pilot rates change", (t
 
 test("a model without verified rates never dials", () => {
   assert.equal(ratesFor(model).audioOut, 20);
-  assert.throws(() => ratesFor("gpt-realtime"));
+  assert.throws(() => ratesFor("unpriced"));
   assert.throws(() => ratesFor(""));
 });
 
@@ -167,4 +167,46 @@ test("a simulation stays offline with no model or rate card, even after a restar
       openai: null,
     });
   }
+});
+
+test("server binds each approved quote to its model and rejects unsupported Live features", async (t) => {
+  const { db, id } = fixture(t);
+  const calls = new Calls(
+    "owner",
+    async () => "CA",
+    async () => {},
+  );
+  t.after(() => calls.stop());
+  const to = "+15555550100";
+  const request = (name: string, extra = {}) =>
+    desk(db, calls, to, "/confirm-test", "owner", {
+      id,
+      context: db.get(id).context,
+      consent: true,
+      confirm: true,
+      quote: quoteFor(name, 300, to).id,
+      ...extra,
+    });
+  for (const name of ["gpt-realtime", "gpt-live-1.2"]) {
+    if (name === "gpt-live-1.2") {
+      for (const param of [{ menu: true }, { ticket: "test" }])
+        assert.equal((await request(name, param)).code, 409);
+    }
+    assert.equal((await request(name)).code, 201);
+    assert.equal(calls.journal?.call.model, name);
+    await calls.stop();
+  }
+  assert.match(quoteFor("gpt-live-1.2", 300, to).text, /\$0\.35/);
+  assert.equal(ratesFor("gpt-realtime").audioOut, 64);
+});
+
+test("Live estimates active session time including setup and ringing independently of Twilio", (t) => {
+  const { db, id } = fixture(t);
+  const log = db.begin(id, "phone", false, undefined, false, "gpt-live-1.2");
+  log.call.liveStarted = 1000;
+  log.call.liveEnded = 121000;
+  log.finish("No answer");
+  const saved = db.get(id).calls[0];
+  assert.equal(saved.estimate.openai, 0.1);
+  assert.equal(saved.estimate.twilio, null);
 });
