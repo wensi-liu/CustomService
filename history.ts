@@ -12,7 +12,12 @@ import {
   type Audit,
 } from "./memory.ts";
 import { revision, type Tracker } from "./tracker.ts";
-import { model as voice, ratesFor, type Rates } from "./pricing.ts";
+import {
+  model as voice,
+  ratesFor,
+  historicalRates,
+  type Rates,
+} from "./pricing.ts";
 import type { Figures } from "./aetna.ts";
 import type { Snapshot } from "./profile.ts";
 import {
@@ -433,7 +438,8 @@ export class History {
     const u = call.usage;
     const elapsed = call.connected ? call.updated - call.connected : 0;
     // Attempts saved before rates were recorded ran on the pilot Mini card.
-    const r = (call.rates ??= ratesFor((call.model ??= voice)));
+    call.model ??= "gpt-realtime-mini";
+    const r = (call.rates ??= historicalRates(call.model));
     call.estimate = {
       twilio: call.connected
         ? Math.max(1, Math.ceil(elapsed / 60000)) * r.minute
@@ -551,9 +557,8 @@ export class Journal {
     this.allowed = false;
     this.gap("Owner stopped transcription");
   }
-  stamp(id: string) {
-    if (id && this.allowed && !this.times.has(id))
-      this.times.set(id, Date.now());
+  stamp(id: string, at = Date.now()) {
+    if (id && this.allowed && !this.times.has(id)) this.times.set(id, at);
   }
   turn(id: string, speaker: Turn["speaker"], text: string) {
     if (

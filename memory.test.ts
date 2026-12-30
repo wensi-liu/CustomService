@@ -155,7 +155,7 @@ test("Twilio cannot dial before exact model context acknowledgement, greeting wa
       JSON.stringify({
         type: "session.updated",
         session: {
-          model: "gpt-realtime-mini",
+          model: "gpt-realtime-2.1-mini",
           instructions: mismatch ? "missing" : sent[0].session.instructions,
         },
       }),

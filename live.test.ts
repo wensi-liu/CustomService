@@ -1,0 +1,129 @@
+import test from "node:test";
+import assert from "node:assert/strict";
+import { randomBytes } from "node:crypto";
+import { mkdtempSync, rmSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { History } from "./history.ts";
+import { liveBridge } from "./live.ts";
+function setup(t: test.TestContext) {
+  const root = mkdtempSync(join(tmpdir(), "live-events-"));
+  t.after(() => rmSync(root, { recursive: true, force: true }));
+  const db = new History(root, randomBytes(32)),
+    id = db.create("Demo").id;
+  const log = db.begin(id, "phone", true, undefined, false, "gpt-live-1.2");
+  log.call.liveStarted = Date.now();
+  const events: any[] = [];
+  const b = liveBridge(
+    () => {},
+    (e) => events.push(e),
+    log,
+    (s) => assert.fail(s),
+  );
+  const audio = (ms: number, sample = 0) => {
+    b.ai({
+      type: "session.output_audio.delta",
+      delta: Buffer.alloc(ms * 8, sample).toString("base64"),
+    });
+    return events.at(-1);
+  };
+  const say = (side: string, delta: string, start: number, end: number) =>
+    b.ai({
+      type: "session." + side + "_transcript.delta",
+      delta,
+      start_ms: start,
+      end_ms: end,
+    });
+  const finish = () => {
+    b.close();
+    log.finish("Ended");
+    return db.get(id);
+  };
+  return { b, events, log, audio, say, finish };
+}
+test("untimed PCMU, late playback and overlapping acknowledgements preserve speaker sentences and order", (t) => {
+  t.mock.timers.enable({ apis: ["setTimeout"] });
+  const { b, say, audio, finish } = setup(t);
+  const mark = audio(800);
+  say("output", "What reference?", 0, 200);
+  say("input", "Your reference number is ", 250, 380);
+  say("output", "Mm-hmm", 400, 500);
+  say("input", "H123", 520, 770);
+  t.mock.timers.tick(11000);
+  b.phone(mark);
+  const x = finish().calls[0];
+  assert.equal(x.turns[0].speaker, "Assistant");
+  assert.equal(
+    x.turns.find((v) => v.speaker === "Billing")?.text,
+    "Your reference number is H123",
+  );
+  assert.equal(x.followUp?.reference, "H123");
+});
+test("neither a timer nor an overlapping speaker exposes private digit fragments", (t) => {
+  t.mock.timers.enable({ apis: ["setTimeout"] });
+  const { say, finish, log } = setup(t);
+  say("input", "account number is 1234", 0, 300);
+  t.mock.timers.tick(11000);
+  say("input", " 56789", 310, 420);
+  t.mock.timers.tick(11000);
+  assert.doesNotMatch(JSON.stringify(log.call.turns), /56789/);
+  assert.doesNotMatch(JSON.stringify(finish()), /56789/);
+});
+test("unacknowledged PCMU silence alone creates no speech gap", (t) => {
+  const { audio, say, finish } = setup(t);
+  say("input", "Hello", 0, 10);
+  audio(1500, 255);
+  audio(20, 127);
+  assert.deepEqual(finish().calls[0].gaps, []);
+});
+test("a caller interrupt clears queued speech and returned marks never credit discarded audio", (t) => {
+  const { audio, b, events, say, finish } = setup(t);
+  const mark = audio(500);
+  say("output", "unplayed", 0, 500);
+  for (let i = 0; i < 10; i++)
+    b.phone({
+      event: "media",
+      media: { payload: Buffer.alloc(160, 0).toString("base64") },
+    });
+  assert.equal(events.filter((e) => e.event === "clear").length, 1);
+  b.phone(mark);
+  const next = audio(250);
+  say("output", "resumed", 500, 750);
+  b.phone(next);
+  const x = finish().calls[0];
+  assert.deepEqual(
+    x.turns.map((v) => v.text),
+    ["resumed"],
+  );
+  assert.ok(x.gaps.length);
+});
+
+test("a delayed mark can insert a question before an already saved reply", (t) => {
+  const { audio, b, say, finish, log } = setup(t);
+  const mark = audio(500);
+  say("output", "Which form?", 0, 400);
+  say("input", "The blue one", 500, 750);
+  say("input", "Anything else?", 2000, 2400);
+  assert.equal(log.call.turns[0].text, "The blue one");
+  b.phone(mark);
+  assert.deepEqual(
+    finish().calls[0].turns.map((x) => x.text),
+    ["Which form?", "The blue one", "Anything else?"],
+  );
+});
+test("moderation clears outstanding speech, ignores echoed marks and permits the next reply", (t) => {
+  const { audio, b, say, finish, events } = setup(t);
+  const mark = audio(500);
+  say("output", "discard", 0, 500);
+  b.ai({ type: "error", error: { code: "moderation_blocked" } });
+  assert.equal(events.at(-1).event, "clear");
+  b.phone(mark);
+  b.phone(audio(200));
+  say("output", "Next step", 500, 700);
+  const x = finish().calls[0];
+  assert.deepEqual(
+    x.turns.map((v) => v.text),
+    ["Next step"],
+  );
+  assert.ok(x.gaps.some((g) => g.includes("recoverable")));
+});

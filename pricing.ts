@@ -11,9 +11,9 @@ export type Rates = {
   textIn: number;
   textOut: number;
 };
-export const model = "gpt-realtime-mini";
+export const model = "gpt-realtime-2.1-mini";
 export const liveModel = "gpt-live-1.2";
-export const models = [model, "gpt-realtime", liveModel] as const;
+export const models = [model, "gpt-realtime-2.1", liveModel] as const;
 export function endpoint(name: string) {
   ratesFor(name);
   return name === liveModel
@@ -22,13 +22,13 @@ export function endpoint(name: string) {
 }
 // Dollars: Twilio per started minute and per answering-machine detection, OpenAI per million tokens.
 export const rates: Record<string, Rates> = {
-  "gpt-realtime": {
+  "gpt-realtime-2.1": {
     minute: 0.0184,
     detection: 0.0075,
     audioIn: 32,
     audioOut: 64,
     textIn: 4,
-    textOut: 16,
+    textOut: 24,
   },
   [liveModel]: {
     minute: 0.0184,
@@ -39,7 +39,7 @@ export const rates: Record<string, Rates> = {
     textIn: 0,
     textOut: 0,
   },
-  "gpt-realtime-mini": {
+  "gpt-realtime-2.1-mini": {
     minute: 0.0184,
     detection: 0.0075,
     audioIn: 10,
@@ -73,4 +73,14 @@ export function quoteFor(name: string, seconds: number, to: string) {
     .update(JSON.stringify([to, name, seconds, card, text]))
     .digest("hex");
   return { id, text };
+}
+
+// For old archives only. Never expose retired models as selectable quotes.
+export function historicalRates(name: string): Rates {
+  const base = { minute: 0.0184, detection: 0.0075 };
+  if (name === "gpt-realtime-mini")
+    return { ...base, audioIn: 10, audioOut: 20, textIn: 0.6, textOut: 2.4 };
+  if (name === "gpt-realtime")
+    return { ...base, audioIn: 32, audioOut: 64, textIn: 4, textOut: 16 };
+  return ratesFor(name);
 }

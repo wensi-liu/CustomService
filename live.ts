@@ -46,84 +46,139 @@ export function liveBridge(
   });
   let closed = false,
     seq = 0,
-    heard = -1,
     turn = 0,
-    latest = -1,
-    lastTranscript = -1;
-  const marks = new Map<string, number>(),
-    seen = new Set<string>();
-  let fragments: Fragment[] = [];
-  let timer: NodeJS.Timeout | undefined;
-  let deadline: NodeJS.Timeout | undefined;
-  function flush(final = false) {
-    clearTimeout(timer);
-    clearTimeout(deadline);
-    deadline = undefined;
-    const ready = fragments.filter(
-      (f) => f.speaker === "Billing" || f.end <= heard,
+    played = 0,
+    bytes = 0,
+    callerSamples = 0;
+  const marks = new Map<string, { end: number; speech: boolean }>();
+  const discarded: { start: number; end: number }[] = [];
+  const seen = new Set<string>();
+  const drafts = new Map<Fragment["speaker"], Fragment>();
+  const pending: Fragment[] = [];
+  const origin = () => log.call.liveStarted ?? log.call.started;
+
+  // 8 kHz mu-law has one byte per sample. Primary WebSocket audio has
+  // no timestamps. Count all frames, including silence, from session start.
+  const position = () => bytes / 8;
+  function omitted(f: Fragment) {
+    return discarded.some(
+      (range) => range.start < f.end && range.end > f.start,
     );
-    fragments = fragments.filter(
-      (f) => f.speaker === "Assistant" && f.end > heard,
-    );
-    const groups: Fragment[] = [];
-    for (const f of ready.sort((a, b) => a.start - b.start)) {
-      const prev = groups.at(-1);
-      if (prev && prev.speaker === f.speaker && f.start - prev.end < 900) {
-        prev.text += f.text;
-        prev.end = f.end;
-      } else groups.push(f);
-    }
-    for (const g of groups)
-      if (g.text.trim()) log.turn("live-" + ++turn, g.speaker, g.text.trim());
-    if (
-      final &&
-      log.allowed &&
-      (marks.size ||
-        fragments.length ||
-        latest > lastTranscript + 1000 ||
-        (latest >= 0 && lastTranscript < 0))
-    )
-      log.gap("Live speech or playback could not be confirmed");
   }
-  const schedule = () => {
-    clearTimeout(timer);
-    const save = () => {
-      try {
-        flush();
-      } catch {
-        fail("Live transcript storage failed");
-      }
-    };
-    timer = setTimeout(save, 900);
-    deadline ??= setTimeout(save, 10000);
-  };
+  function persist(f: Fragment) {
+    if (!log.allowed || !f.text.trim()) return;
+    const id = "live-" + ++turn;
+    log.stamp(id, origin() + f.start);
+    log.turn(id, f.speaker, f.text.trim());
+  }
+  function drain(final = false) {
+    while (pending.length) {
+      const f = pending[0];
+      if (!final && f.end > played && !omitted(f)) break;
+      pending.shift();
+      if (f.end > played || omitted(f)) {
+        if (f.text.trim() && log.allowed)
+          log.gap("Live assistant speech was not confirmed by playback");
+      } else append(f);
+    }
+  }
+  // Never flush a growing sentence on a wall-clock timer. A late delta
+  // or an interjection from the other speaker must not split a private ID.
+  function append(f: Fragment) {
+    const prev = drafts.get(f.speaker);
+    if (
+      prev &&
+      !discarded.some(
+        (r) =>
+          r.end > prev.start && r.end <= f.start && f.speaker === "Assistant",
+      ) &&
+      (f.start - prev.end < 900 ||
+        (/(?:\d[ .()/-]*|(?:account number|member id|date of birth|ssn|passcode|verification code)\b[^.!?]*)$/i.test(
+          prev.text,
+        ) &&
+          /^\s*\d/.test(f.text)))
+    ) {
+      prev.text += f.text;
+      prev.end = Math.max(prev.end, f.end);
+    } else {
+      if (prev) persist(prev);
+      drafts.set(f.speaker, f);
+    }
+  }
+  function hasQueuedSpeech() {
+    return [...marks.values()].some((m) => m.speech);
+  }
+  function clear() {
+    if (!marks.size) return;
+    const speech = hasQueuedSpeech();
+    discarded.push({ start: played, end: position() });
+    marks.clear();
+    phone({ event: "clear" });
+    if (speech && log.allowed) log.gap("Interrupted Live playback");
+    drain();
+  }
   return {
     close() {
       if (closed) return;
       closed = true;
-      flush(true);
+      if (!log.allowed) return;
+      drain(true);
+      for (const f of drafts.values()) persist(f);
+      if (hasQueuedSpeech())
+        log.gap("Live speech or playback could not be confirmed");
     },
     phone(e: any) {
       if (closed) return;
-      if (e.event === "media")
-        send({ type: "session.input_audio.append", audio: e.media.payload });
+      if (e.event === "media") {
+        const payload = e.media.payload;
+        // Interrupt sustained speech over a backlog. Do not clear the queue
+        // on a short acknowledgement or a single noisy packet.
+        if (marks.size && position() - played >= 120 && hasQueuedSpeech()) {
+          const data = Buffer.from(payload, "base64");
+          callerSamples = audible(data) ? callerSamples + data.length : 0;
+          if (callerSamples >= 960) {
+            clear();
+            callerSamples = 0;
+          }
+        } else callerSamples = 0;
+        send({ type: "session.input_audio.append", audio: payload });
+      }
       if (e.event === "mark") {
-        const end = marks.get(e.mark.name);
-        if (end !== undefined) {
-          heard = Math.max(heard, end);
-          marks.delete(e.mark.name);
-          if (fragments.length) schedule();
+        const m = marks.get(e.mark.name);
+        if (!m) return; // Twilio echoes marks even for audio removed by clear.
+        played = Math.max(played, m.end);
+        for (const [name, item] of marks) {
+          if (item.end > played) break;
+          marks.delete(name);
         }
+        drain();
       }
     },
     ai(e: any) {
       if (closed) return;
+      if (e.type === "error") {
+        clear();
+        if (log.allowed)
+          log.gap(
+            "Live reported a recoverable error. Speech may be incomplete.",
+          );
+        return;
+      }
       if (e.type === "session.output_audio.delta") {
-        if (!Number.isFinite(e.end_ms) || !e.delta)
-          return fail("Invalid Live audio");
-        latest = e.end_ms;
+        const data =
+          typeof e.delta === "string"
+            ? Buffer.from(e.delta, "base64")
+            : undefined;
+        if (!data?.length) return fail("Invalid Live audio");
+        bytes += data.length;
+        if (e.beforeAttachment) {
+          if (!discarded.length) discarded.push({ start: 0, end: position() });
+          else discarded[0].end = position();
+          played = position();
+          return;
+        }
         const name = "live-" + ++seq;
-        marks.set(name, latest);
+        marks.set(name, { end: position(), speech: audible(data) });
         phone({ event: "media", media: { payload: e.delta } });
         phone({ event: "mark", mark: { name } });
         return;
@@ -141,19 +196,34 @@ export function liveBridge(
       if (
         !Number.isFinite(e.start_ms) ||
         !Number.isFinite(e.end_ms) ||
+        e.start_ms < 0 ||
+        e.end_ms < e.start_ms ||
         typeof e.delta !== "string"
       )
         return log.gap("Invalid Live transcript fragment");
-      const speaker =
-        e.type === "session.input_transcript.delta" ? "Billing" : "Assistant";
-      if (speaker === "Assistant") lastTranscript = e.end_ms;
-      fragments.push({
-        speaker,
+      const fragment: Fragment = {
+        speaker:
+          e.type === "session.input_transcript.delta" ? "Billing" : "Assistant",
         text: e.delta,
         start: e.start_ms,
         end: e.end_ms,
-      });
-      schedule();
+      };
+      if (fragment.speaker === "Assistant") {
+        pending.push(fragment);
+        drain();
+      } else append(fragment);
     },
   };
+}
+
+// Both mu-law zero encodings and quiet background noise are below the
+// threshold. Require several samples to avoid reacting to a single click.
+function audible(data: Buffer) {
+  let loud = 0;
+  for (const sample of data) {
+    const code = ~sample & 127;
+    const amplitude = (((code & 15) * 8 + 132) << (code >> 4)) - 132;
+    if (amplitude > 384) loud++;
+  }
+  return loud > data.length / 20;
 }

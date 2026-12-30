@@ -77,7 +77,7 @@ import { checkRealtime, prepareVoice } from "./stream.ts";
 async function dialed(
   t: test.TestContext,
   consent = true,
-  selected = "gpt-realtime-mini",
+  selected = "gpt-realtime-2.1-mini",
 ) {
   const root = mkdtempSync(join(tmpdir(), "screen-"));
   t.after(() => rmSync(root, { recursive: true, force: true }));
@@ -288,6 +288,9 @@ test("Live validates instructions before dialing, streams PCMU and records only 
   });
   assert.equal(await ready, 201);
   const bridge = calls.prepared!("M", (e) => played.push(e));
+  emit({ type: "error", error: { code: "moderation_blocked" } });
+  assert.ok(calls.path);
+  assert.ok(calls.journal?.call.gaps.length);
   bridge.phone({ event: "media", media: { payload: "AA==" } });
   assert.equal(sent.at(-1).type, "session.input_audio.append");
   emit({
@@ -298,9 +301,7 @@ test("Live validates instructions before dialing, streams PCMU and records only 
   });
   emit({
     type: "session.output_audio.delta",
-    delta: "AA==",
-    start_ms: 40,
-    end_ms: 100,
+    delta: Buffer.alloc(800).toString("base64"),
   });
   emit({
     type: "session.output_transcript.delta",
@@ -311,9 +312,7 @@ test("Live validates instructions before dialing, streams PCMU and records only 
   bridge.phone(played.at(-1));
   emit({
     type: "session.output_audio.delta",
-    delta: "AA==",
-    start_ms: 100,
-    end_ms: 180,
+    delta: Buffer.alloc(640).toString("base64"),
   });
   emit({
     type: "session.output_transcript.delta",
@@ -382,9 +381,9 @@ test("full Realtime uses the selected session and still waits for a person", asy
   const { calls, path, attach, greetings, log } = await dialed(
     t,
     true,
-    "gpt-realtime",
+    "gpt-realtime-2.1",
   );
-  assert.equal(log.call.model, "gpt-realtime");
+  assert.equal(log.call.model, "gpt-realtime-2.1");
   attach();
   assert.equal(greetings(), 0);
   calls.answered(path, "CA", "human");

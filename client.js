@@ -1171,7 +1171,7 @@ async function update(path, ticket, quote) {
       s.status === "Simulating"
         ? last?.turns.at(-1)?.text || "Dialing the test line…"
         : "";
-    availableQuotes = s.quotes ?? { "gpt-realtime-mini": s.quote };
+    availableQuotes = s.quotes ?? { "gpt-realtime-2.1-mini": s.quote };
     showQuote();
     select("voiceModel").disabled = active;
     for (const id of [

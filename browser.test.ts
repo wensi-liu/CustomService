@@ -297,8 +297,8 @@ test(
               to: "Test line",
               quote,
               quotes: {
-                "gpt-realtime-mini": quote,
-                "gpt-realtime": { id: "full", text: "Full quote" },
+                "gpt-realtime-2.1-mini": quote,
+                "gpt-realtime-2.1": { id: "full", text: "Full quote" },
                 "gpt-live-1.2": { id: "live", text: "Live quote" },
               },
             },
@@ -316,12 +316,12 @@ test(
     const shows = (text: string) =>
       page.locator("#quote").filter({ hasText: text }).waitFor();
     await shows("$1.23");
-    await page.selectOption("#voiceModel", "gpt-realtime");
+    await page.selectOption("#voiceModel", "gpt-realtime-2.1");
     await shows("Full quote");
     await page.selectOption("#voiceModel", "gpt-live-1.2");
     await shows("Live quote");
     assert.ok(await page.isVisible("#liveHint"));
-    await page.selectOption("#voiceModel", "gpt-realtime-mini");
+    await page.selectOption("#voiceModel", "gpt-realtime-2.1-mini");
     await shows("$1.23");
     await page.check("#share-name");
     await page.click("#dial");

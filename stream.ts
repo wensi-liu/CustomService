@@ -166,6 +166,27 @@ export function checkRealtime(
   });
 }
 
+// The primary Live socket can report a single blocked utterance while
+// continuing the session. Startup errors and terminal events always stop.
+function fatalLiveError(error?: { code?: string; type?: string }) {
+  const terminal = [
+    "authentication_error",
+    "invalid_api_key",
+    "permission_denied",
+    "insufficient_quota",
+    "credit_balance_exhausted",
+    "session_expired",
+    "session_closed",
+    "server_error",
+    "rate_limit_exceeded",
+    "model_not_found",
+  ];
+  return (
+    !error ||
+    [error.code, error.type].some((code) => !!code && terminal.includes(code))
+  );
+}
+
 // Configure the same socket used for the call. Defer the greeting and menu timer
 // until the signed Twilio stream attaches, even if ringing takes several seconds.
 export function prepareVoice(
@@ -251,6 +272,16 @@ export function prepareVoice(
       if (closed || calls.path !== path) return;
       try {
         const msg = JSON.parse(raw.toString());
+        if (
+          live &&
+          approved &&
+          msg.type === "error" &&
+          !fatalLiveError(msg.error)
+        ) {
+          if (attached) session?.ai(msg);
+          else log.gap("Live reported an error before audio attachment");
+          return;
+        }
         if (msg.type === "error" || msg.response?.status === "failed")
           return fail(
             providerFailure(msg.error ?? msg.response?.status_details?.error),
@@ -298,6 +329,8 @@ export function prepareVoice(
           approved = true;
           resolve(undefined);
         } else if (attached) session?.ai(msg);
+        else if (live && approved && msg.type === "session.output_audio.delta")
+          session?.ai({ ...msg, beforeAttachment: true });
       } catch {
         fail();
       }

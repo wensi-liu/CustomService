@@ -85,7 +85,7 @@ test("confirmation is bound to the displayed price, limit and destination", asyn
   const shown = async () =>
     (await control(calls, to, "/status", "owner")).quote!;
   const before = await shown();
-  assert.match(before.text, /gpt-realtime-mini · 5 min limit/);
+  assert.match(before.text, /gpt-realtime-2.1-mini · 5 min limit/);
   assert.match(before.text, /\$0\.18 for 5 min/);
   const original = rates[model].minute;
   t.after(() => {
@@ -187,7 +187,7 @@ test("server binds each approved quote to its model and rejects unsupported Live
       quote: quoteFor(name, 300, to).id,
       ...extra,
     });
-  for (const name of ["gpt-realtime", "gpt-live-1.2"]) {
+  for (const name of ["gpt-realtime-2.1", "gpt-live-1.2"]) {
     if (name === "gpt-live-1.2") {
       for (const param of [{ menu: true }, { ticket: "test" }])
         assert.equal((await request(name, param)).code, 409);
@@ -197,7 +197,7 @@ test("server binds each approved quote to its model and rejects unsupported Live
     await calls.stop();
   }
   assert.match(quoteFor("gpt-live-1.2", 300, to).text, /\$0\.35/);
-  assert.equal(ratesFor("gpt-realtime").audioOut, 64);
+  assert.equal(ratesFor("gpt-realtime-2.1").audioOut, 64);
 });
 
 test("Live estimates active session time including setup and ringing independently of Twilio", (t) => {
@@ -209,4 +209,12 @@ test("Live estimates active session time including setup and ringing independent
   const saved = db.get(id).calls[0];
   assert.equal(saved.estimate.openai, 0.1);
   assert.equal(saved.estimate.twilio, null);
+});
+
+test("retired models are archive-only and 2.1 uses the current rate cards", () => {
+  assert.equal(model, "gpt-realtime-2.1-mini");
+  assert.equal(ratesFor(model).textOut, 2.4);
+  assert.equal(ratesFor("gpt-realtime-2.1").textOut, 24);
+  for (const old of ["gpt-realtime", "gpt-realtime-mini"])
+    assert.throws(() => quoteFor(old, 300, "owner"));
 });
