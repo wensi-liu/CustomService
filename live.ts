@@ -73,39 +73,41 @@ export function liveBridge(
   const marks = new Map<string, { end: number; speech: boolean }>();
   const discarded: Range[] = [];
   const speech: Range[] = [];
-  let mappedEnd = 0,
-    offset = 0;
+  let mappedEnd = 0;
   const seen = new Set<string>();
   const drafts = new Map<Fragment["speaker"], Fragment>();
   const pending: Fragment[] = [];
   const origin = () => log.call.liveStarted ?? log.call.started;
 
-  // Playback is measured in PCMU samples, not session time. Keep the
-  // original transcript times for ordering. When silence was omitted,
-  // anchor the next phrase to unused speech rather than inventing audio.
+  // Untimed PCMU can only corroborate a transcript on the same clock.
+  // Never infer a new offset from unrelated, previously played speech.
   const position = () => bytes / 8;
   function align(f: Fragment, final: boolean): Range | undefined {
     if (f.playback) return f.playback;
-    const expected = f.start - offset;
-    const duration = f.end - f.start;
-    // Only allow a single frame of drift at close. Never shorten a
-    // fragment to credit audio still queued for playback.
-    const tolerance =
-      final && pending.length === 1 && played === position() && duration >= 200
-        ? 20
-        : 0;
-    // Prefer the session timestamp, even if earlier unlabelled audio
-    // was acknowledged. A sparse fallback must start on fresh speech,
-    // never on the unused tail of a previously mapped phrase.
-    const matching = speech.find(
-      (r) => r.end > mappedEnd && r.start <= expected && expected < r.end,
-    );
-    const range = matching ?? speech.find((r) => r.start >= mappedEnd);
-    if (!range) return;
-    const start = matching ? Math.max(mappedEnd, expected) : range.start;
-    if (duration <= 0 || start + duration > range.end + tolerance) return;
-    const end = Math.min(range.end, start + duration);
-    offset = f.start - start;
+    const start = Math.max(mappedEnd, f.start);
+    if (start >= f.end) return;
+    // Allow one frame of start jitter. Bridge short internal dips only
+    // between real speech packets, never credit silence on its own.
+    let end = start;
+    for (const run of speech) {
+      if (run.end <= start) continue;
+      if (
+        run.start >= f.end ||
+        (end === start ? run.start - start > 20 : run.start - end >= 160)
+      )
+        break;
+      end = Math.min(run.end, f.end);
+      if (end === f.end) break;
+    }
+    if (end === start) return;
+    const finalDrift =
+      final &&
+      pending.length === 1 &&
+      played === position() &&
+      end === played &&
+      f.end - f.start >= 200 &&
+      f.end - end <= 20;
+    if (end < f.end && !finalDrift) return;
     mappedEnd = end;
     return (f.playback = { start, end });
   }
@@ -124,7 +126,13 @@ export function liveBridge(
     while (pending.length) {
       const f = pending[0];
       const audio = align(f, final);
-      if (!final && (!audio || (audio.end > played && !omitted(audio)))) break;
+      // Once playback passes an unmatched interval, later audio cannot
+      // repair it. Record the gap now so later turns can checkpoint.
+      if (
+        !final &&
+        (!audio ? played < f.end : audio.end > played && !omitted(audio))
+      )
+        break;
       pending.shift();
       if (!audio || audio.end > played || omitted(audio)) {
         if (f.text.trim() && log.allowed)
@@ -256,8 +264,7 @@ export function liveBridge(
         if (voiced) {
           const start = position() - data.length / 8,
             last = speech.at(-1);
-          if (last && last.end === start && start !== mappedEnd)
-            last.end = position();
+          if (last && last.end === start) last.end = position();
           else speech.push({ start, end: position() });
         }
         marks.set(name, { end: position(), speech: voiced });

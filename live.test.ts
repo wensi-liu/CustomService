@@ -128,7 +128,7 @@ test("moderation clears outstanding speech, ignores echoed marks and permits the
   assert.ok(x.gaps.some((g) => g.includes("recoverable")));
 });
 
-test("a paused output clock follows speech with or without silent frames", (t) => {
+test("only a corroborated output clock can confirm speech", (t) => {
   for (const silence of [true, false]) {
     const { audio, b, say, finish, log } = setup(t);
     if (silence) b.phone(audio(3000, 255));
@@ -142,10 +142,12 @@ test("a paused output clock follows speech with or without silent frames", (t) =
     const x = finish().calls[0];
     assert.deepEqual(
       x.turns.map((v) => [v.text, v.at - log.call.liveStarted!]),
-      [
-        ["First", 3000],
-        ["Second", 6000],
-      ],
+      silence
+        ? [
+            ["First", 3000],
+            ["Second", 6000],
+          ]
+        : [],
     );
     assert.ok(x.gaps.length);
   }
@@ -169,6 +171,8 @@ test("private identifiers stay redacted across long pauses and overlapping speec
     ["member id is", "H12345"],
     ["My account number is 1234.", "56789."],
     ["My member ID is.", "H12345."],
+    ["My account number is 1234.", "Um, 56789."],
+    ["My member ID is.", "H 12345."],
     ["My SSN is?", "one two three."],
     ["one two three", "four five six"],
     ["password is", "violetcloud"],
@@ -234,7 +238,7 @@ test("final timing drift is allowed only for fully acknowledged speech", (t) => 
   for (const queued of [false, true]) {
     const { audio, b, say, finish } = setup(t);
     b.phone(audio(980));
-    say("output", "Last", 3000, 4000);
+    say("output", "Last", 0, 1000);
     if (queued) audio(20);
     assert.equal(finish().calls[0].turns.length, queued ? 0 : 1);
   }
@@ -262,4 +266,68 @@ test("earlier unlabelled speech cannot override a matching queued phrase", (t) =
   audio(500);
   say("output", "Queued", 1000, 1500);
   assert.equal(finish().calls[0].turns.length, 0);
+});
+
+test("a reference after a private field stays available for follow-up", (t) => {
+  const { say, finish } = setup(t);
+  say(
+    "input",
+    "I verified your account number. Reference 12345 is for this request.",
+    0,
+    500,
+  );
+  const call = finish().calls[0];
+  assert.equal(call.followUp?.reference, "12345");
+  assert.match(call.turns[0].text, /Reference 12345/);
+});
+test("a filler after punctuation cannot expose the rest of an identifier", (t) => {
+  const { say, finish } = setup(t);
+  say("input", "My account number is 1234.", 0, 500);
+  say("input", "Um,", 1600, 1800);
+  say("input", " 56789.", 3000, 3500);
+  const saved = finish();
+  assert.doesNotMatch(
+    saved.context + " " + saved.calls[0].turns.map((x) => x.text).join(" "),
+    /1234|56789/,
+  );
+});
+test("acknowledged speech survives short quiet packets within phrases", (t) => {
+  for (const dip of [20, 40]) {
+    const { audio, b, say, finish } = setup(t);
+    for (let i = 0; i < 4; i++) {
+      b.phone(audio(180));
+      b.phone(audio(dip, 255));
+      b.phone(audio(220 - dip));
+      say("output", " word" + i, 400 * i, 400 * i + 400);
+    }
+    const call = finish().calls[0];
+    assert.deepEqual(call.gaps, []);
+    assert.equal(call.turns[0].text, "word0 word1 word2 word3");
+  }
+});
+test("old unlabelled speech cannot confirm an unheard phrase across silence", (t) => {
+  for (const dip of [40, 300]) {
+    const { audio, b, say, finish } = setup(t);
+    b.phone(audio(3000, 255));
+    b.phone(audio(400));
+    b.phone(audio(dip, 255));
+    b.phone(audio(560));
+    b.phone(audio(2040 - dip, 255));
+    say("output", "First", 3000, 3400);
+    audio(1000);
+    say("output", "Unheard", 5990, 6490);
+    assert.doesNotMatch(JSON.stringify(finish()), /Unheard/);
+  }
+});
+test("unmatched text cannot block subsequent confirmed turns until hangup", (t) => {
+  const { audio, b, say, log, finish } = setup(t);
+  b.phone(audio(500, 255));
+  say("output", "Missing", 0, 400);
+  b.phone(audio(500));
+  say("output", "Confirmed", 500, 1000);
+  b.phone(audio(1000, 255));
+  b.phone(audio(500));
+  say("output", "Next", 2000, 2500);
+  assert.equal(log.call.turns[0]?.text, "Confirmed");
+  assert.ok(finish().calls[0].gaps.length);
 });

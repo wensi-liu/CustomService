@@ -40,10 +40,13 @@ import { join } from "node:path";
 
 // Transcription can insert sentence breaks inside an identifier.
 const privateField =
-  /\b(?:dob|date of birth|social security|ssn|member id|password|passcode|verification code|account number)\b[^.!?]*(?:[.!?]+\s*(?=\d|[a-z]+[- ]?\d|(?:zero|oh|one|two|three|four|five|six|seven|eight|nine)\b)[^.!?]+)*/gi;
+  /\b(?:dob|date of birth|social security|ssn|member id|password|passcode|verification code|account number)\b[^.!?]*(?:[.!?]+\s*(?=(?:(?:um+|uh+|erm+)[,\s]+)?(?:\d|[a-z]{1,3}[- ]?\d|(?:zero|oh|one|two|three|four|five|six|seven|eight|nine)\b))[^.!?]+)*/gi;
 
 export function continuesPrivateField(before: string, after: string) {
-  const joined = before + " " + after;
+  // Hold an isolated hesitation until the next fragment establishes
+  // whether the private value continues. Only probe the boundary here.
+  const filler = /^\s*(?:um+|uh+|erm+)[,\s]*$/i.test(after);
+  const joined = before + " " + after + (filler ? " 0" : "");
   for (const m of joined.matchAll(privateField)) {
     if (m.index < before.length && m.index + m[0].length > before.length)
       return true;
