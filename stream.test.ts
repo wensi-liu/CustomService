@@ -390,3 +390,67 @@ test("full Realtime uses the selected session and still waits for a person", asy
   assert.equal(greetings(), 1);
   await calls.stop();
 });
+
+test("Live stops paid calls on rejected appends, invalid requests, unknown errors and repeated interruptions", async (t) => {
+  for (const kind of ["append", "request", "unknown", "repeated"]) {
+    const root = mkdtempSync(join(tmpdir(), "live-errors-"));
+    t.after(() => rmSync(root, { recursive: true, force: true }));
+    const db = new History(root, randomBytes(32)),
+      sent: any[] = [];
+    const ws = Object.assign(new EventEmitter(), {
+      send(s: string) {
+        sent.push(JSON.parse(s));
+      },
+      close() {},
+    });
+    let hangups = 0;
+    const calls: Calls = new Calls(
+      "key",
+      async () => "CA",
+      async () => {
+        hangups++;
+      },
+      () => prepareVoice(() => ws as unknown as WebSocket, calls),
+    );
+    t.after(() => calls.stop());
+    calls.journal = db.begin(
+      db.create("Demo").id,
+      "phone",
+      true,
+      undefined,
+      false,
+      "gpt-live-1.2",
+    );
+    const ready = calls.start("key", { confirm: true });
+    ws.emit("open");
+    const emit = (event: any) => ws.emit("message", JSON.stringify(event));
+    emit({
+      type: "session.started",
+      session: { ...sent[0].session, status: "active" },
+    });
+    assert.equal(await ready, 201);
+    const attempt = calls.journal.call;
+    const bridge = calls.prepared!("M", () => {});
+    for (let i = 0; i < 2; i++)
+      bridge.phone({ event: "media", media: { payload: "AA==" } });
+    assert.ok(sent[1].event_id);
+    assert.notEqual(sent[1].event_id, sent[2].event_id);
+    const error =
+      kind === "append"
+        ? { code: "moderation_blocked", client_event_id: sent[1].event_id }
+        : kind === "request"
+          ? { type: "invalid_request_error" }
+          : kind === "unknown"
+            ? { code: "unrecognized" }
+            : { code: "moderation_blocked" };
+    if (kind === "repeated") {
+      for (let i = 0; i < 2; i++) emit({ type: "error", error });
+      assert.ok(calls.path);
+    }
+    emit({ type: "error", error });
+    await setImmediate();
+    assert.equal(hangups, 1);
+    assert.ok(attempt.gaps.length);
+    assert.equal(calls.path, undefined);
+  }
+});

@@ -168,22 +168,18 @@ export function checkRealtime(
 
 // The primary Live socket can report a single blocked utterance while
 // continuing the session. Startup errors and terminal events always stop.
-function fatalLiveError(error?: { code?: string; type?: string }) {
-  const terminal = [
-    "authentication_error",
-    "invalid_api_key",
-    "permission_denied",
-    "insufficient_quota",
-    "credit_balance_exhausted",
-    "session_expired",
-    "session_closed",
-    "server_error",
-    "rate_limit_exceeded",
-    "model_not_found",
-  ];
+function recoverableLiveError(event: {
+  client_event_id?: string;
+  error?: { code?: string; type?: string; client_event_id?: string };
+}) {
+  const error = event.error;
+  // A rejected input command can leave the call deaf. Only an isolated
+  // moderation interruption without a rejected command may continue.
   return (
-    !error ||
-    [error.code, error.type].some((code) => !!code && terminal.includes(code))
+    !event.client_event_id &&
+    !error?.client_event_id &&
+    error?.type !== "invalid_request_error" &&
+    (error?.code === "moderation_blocked" || error?.type === "moderation_error")
   );
 }
 
@@ -202,6 +198,7 @@ export function prepareVoice(
   return new Promise((resolve) => {
     const socket = open();
     let session: ReturnType<typeof bridge> | undefined;
+    let interruptions = 0;
     let approved = false,
       closed = false,
       attached = false;
@@ -272,16 +269,25 @@ export function prepareVoice(
       if (closed || calls.path !== path) return;
       try {
         const msg = JSON.parse(raw.toString());
-        if (
-          live &&
-          approved &&
-          msg.type === "error" &&
-          !fatalLiveError(msg.error)
-        ) {
+        if (live && approved && msg.type === "error") {
+          if (!recoverableLiveError(msg)) {
+            if (attached && log.allowed)
+              log.gap("Live session error. Caller audio may be missing.");
+            return fail(providerFailure(msg.error));
+          }
+          if (++interruptions >= 3)
+            return fail("Repeated Live interruptions. Call stopped.");
           if (attached) session?.ai(msg);
           else log.gap("Live reported an error before audio attachment");
           return;
         }
+        if (
+          live &&
+          msg.type === "session.input_transcript.delta" &&
+          typeof msg.delta === "string" &&
+          msg.delta.trim()
+        )
+          interruptions = 0;
         if (msg.type === "error" || msg.response?.status === "failed")
           return fail(
             providerFailure(msg.error ?? msg.response?.status_details?.error),

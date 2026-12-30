@@ -2,12 +2,33 @@ import type { Journal } from "./history.ts";
 import { writtenInstructions } from "./followup.ts";
 import { liveModel } from "./pricing.ts";
 type Send = (event: Record<string, unknown>) => void;
+type Range = { start: number; end: number };
 type Fragment = {
+  playback?: Range;
   speaker: "Billing" | "Assistant";
   text: string;
   start: number;
   end: number;
 };
+
+// A pause can occur inside a number or just after a sensitive field name.
+// Keep the whole phrase together until the journal can redact it.
+function privateContinuation(before: string, after: string) {
+  if (
+    /\b(?:dob|date of birth|social security|ssn|member id|password|passcode|verification code|account number)\b[^.!?]*$/i.test(
+      before,
+    )
+  )
+    return true;
+  return (
+    /(?:\d|\b(?:zero|oh|one|two|three|four|five|six|seven|eight|nine))[, .()/-]*$/i.test(
+      before,
+    ) &&
+    /^[, .()/-]*(?:\d|(?:zero|oh|one|two|three|four|five|six|seven|eight|nine)\b)/i.test(
+      after,
+    )
+  );
+}
 
 // Live has no turn-complete event. Group adjacent fragments and retain
 // assistant text only through the last Twilio playback acknowledgement.
@@ -49,18 +70,49 @@ export function liveBridge(
     turn = 0,
     played = 0,
     bytes = 0,
-    callerSamples = 0;
+    callerSamples = 0,
+    quietSamples = 0,
+    interrupted = false,
+    inputSeq = 0,
+    clearedThrough = 0;
   const marks = new Map<string, { end: number; speech: boolean }>();
-  const discarded: { start: number; end: number }[] = [];
+  const discarded: Range[] = [];
+  const speech: Range[] = [];
+  let mappedEnd = 0,
+    offset = 0;
   const seen = new Set<string>();
   const drafts = new Map<Fragment["speaker"], Fragment>();
   const pending: Fragment[] = [];
   const origin = () => log.call.liveStarted ?? log.call.started;
 
-  // 8 kHz mu-law has one byte per sample. Primary WebSocket audio has
-  // no timestamps. Count all frames, including silence, from session start.
+  // Playback is measured in PCMU samples, not session time. Keep the
+  // original transcript times for ordering. When silence was omitted,
+  // anchor the next phrase to unused speech rather than inventing audio.
   const position = () => bytes / 8;
-  function omitted(f: Fragment) {
+  function align(f: Fragment): Range | undefined {
+    if (f.playback) return f.playback;
+    const next = speech.find((r) => r.end > mappedEnd);
+    if (!next) return;
+    const available = Math.max(next.start, mappedEnd);
+    const expected = f.start - offset;
+    let start = Math.max(available, expected);
+    if (
+      expected >= position() ||
+      (expected >= next.end &&
+        !speech.some((r) => r.start <= expected && r.end > expected))
+    ) {
+      start = available;
+    }
+    if (start >= position()) return;
+    const end = start + (f.end - f.start);
+    if (end > position()) return;
+    // A silent mark alone must never prove delivery.
+    if (!speech.some((r) => r.start < end && r.end > start)) return;
+    offset = f.start - start;
+    mappedEnd = end;
+    return (f.playback = { start, end });
+  }
+  function omitted(f: Range) {
     return discarded.some(
       (range) => range.start < f.end && range.end > f.start,
     );
@@ -74,9 +126,10 @@ export function liveBridge(
   function drain(final = false) {
     while (pending.length) {
       const f = pending[0];
-      if (!final && f.end > played && !omitted(f)) break;
+      const audio = align(f);
+      if (!final && (!audio || (audio.end > played && !omitted(audio)))) break;
       pending.shift();
-      if (f.end > played || omitted(f)) {
+      if (!audio || audio.end > played || omitted(audio)) {
         if (f.text.trim() && log.allowed)
           log.gap("Live assistant speech was not confirmed by playback");
       } else append(f);
@@ -86,19 +139,25 @@ export function liveBridge(
   // or an interjection from the other speaker must not split a private ID.
   function append(f: Fragment) {
     const prev = drafts.get(f.speaker);
+    const split =
+      prev?.playback &&
+      f.playback &&
+      discarded.some(
+        (r) => r.end > prev.playback!.end && r.end <= f.playback!.start,
+      );
     if (
       prev &&
-      !discarded.some(
-        (r) =>
-          r.end > prev.start && r.end <= f.start && f.speaker === "Assistant",
-      ) &&
-      (f.start - prev.end < 900 ||
-        (/(?:\d[ .()/-]*|(?:account number|member id|date of birth|ssn|passcode|verification code)\b[^.!?]*)$/i.test(
-          prev.text,
-        ) &&
-          /^\s*\d/.test(f.text)))
+      !split &&
+      (f.start - prev.end < 900 || privateContinuation(prev.text, f.text))
     ) {
+      if (
+        f.start - prev.end >= 900 &&
+        !/\s$/.test(prev.text) &&
+        !/^\s/.test(f.text)
+      )
+        prev.text += " ";
       prev.text += f.text;
+      if (f.playback) prev.playback = f.playback;
       prev.end = Math.max(prev.end, f.end);
     } else {
       if (prev) persist(prev);
@@ -112,6 +171,7 @@ export function liveBridge(
     if (!marks.size) return;
     const speech = hasQueuedSpeech();
     discarded.push({ start: played, end: position() });
+    clearedThrough = position();
     marks.clear();
     phone({ event: "clear" });
     if (speech && log.allowed) log.gap("Interrupted Live playback");
@@ -131,17 +191,32 @@ export function liveBridge(
       if (closed) return;
       if (e.event === "media") {
         const payload = e.media.payload;
-        // Interrupt sustained speech over a backlog. Do not clear the queue
-        // on a short acknowledgement or a single noisy packet.
-        if (marks.size && position() - played >= 120 && hasQueuedSpeech()) {
-          const data = Buffer.from(payload, "base64");
-          callerSamples = audible(data) ? callerSamples + data.length : 0;
-          if (callerSamples >= 960) {
+        // Require 500 ms of sustained audio, then rearm only after 160 ms
+        // of quiet. Count samples rather than packets of variable length.
+        const data = Buffer.from(payload, "base64");
+        if (!audible(data)) {
+          callerSamples = 0;
+          quietSamples += data.length;
+          if (quietSamples >= 160 * 8) interrupted = false;
+        } else {
+          quietSamples = 0;
+          callerSamples += data.length;
+          const queued = position() - Math.max(played, clearedThrough);
+          if (
+            !interrupted &&
+            callerSamples >= 500 * 8 &&
+            queued >= 120 &&
+            hasQueuedSpeech()
+          ) {
+            interrupted = true;
             clear();
-            callerSamples = 0;
           }
-        } else callerSamples = 0;
-        send({ type: "session.input_audio.append", audio: payload });
+        }
+        send({
+          type: "session.input_audio.append",
+          event_id: "audio-" + ++inputSeq,
+          audio: payload,
+        });
       }
       if (e.event === "mark") {
         const m = marks.get(e.mark.name);
@@ -178,7 +253,14 @@ export function liveBridge(
           return;
         }
         const name = "live-" + ++seq;
-        marks.set(name, { end: position(), speech: audible(data) });
+        const voiced = audible(data);
+        if (voiced) {
+          const start = position() - data.length / 8,
+            last = speech.at(-1);
+          if (last && last.end === start) last.end = position();
+          else speech.push({ start, end: position() });
+        }
+        marks.set(name, { end: position(), speech: voiced });
         phone({ event: "media", media: { payload: e.delta } });
         phone({ event: "mark", mark: { name } });
         return;

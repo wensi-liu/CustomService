@@ -80,7 +80,7 @@ test("a caller interrupt clears queued speech and returned marks never credit di
   const { audio, b, events, say, finish } = setup(t);
   const mark = audio(500);
   say("output", "unplayed", 0, 500);
-  for (let i = 0; i < 10; i++)
+  for (let i = 0; i < 30; i++)
     b.phone({
       event: "media",
       media: { payload: Buffer.alloc(160, 0).toString("base64") },
@@ -126,4 +126,84 @@ test("moderation clears outstanding speech, ignores echoed marks and permits the
     ["Next step"],
   );
   assert.ok(x.gaps.some((g) => g.includes("recoverable")));
+});
+
+test("a paused output clock follows speech with or without silent frames", (t) => {
+  for (const silence of [true, false]) {
+    const { audio, b, say, finish, log } = setup(t);
+    if (silence) b.phone(audio(3000, 255));
+    b.phone(audio(1000));
+    say("output", "First", 3000, 4000);
+    if (silence) b.phone(audio(2000, 127));
+    say("output", "Second", 6000, 6500);
+    b.phone(audio(500));
+    say("output", "Not played", 8500, 9000);
+    audio(500);
+    const x = finish().calls[0];
+    assert.deepEqual(
+      x.turns.map((v) => [v.text, v.at - log.call.liveStarted!]),
+      [
+        ["First", 3000],
+        ["Second", 6000],
+      ],
+    );
+    assert.ok(x.gaps.length);
+  }
+});
+test("sparse audio cannot credit a partial acknowledgement or a silent frame", (t) => {
+  const { audio, b, say, finish } = setup(t);
+  b.phone(audio(500));
+  say("output", "Partial", 3000, 4000);
+  audio(500);
+  const x = finish().calls[0];
+  assert.equal(x.turns.length, 0);
+  assert.ok(x.gaps.length);
+  const silence = setup(t);
+  silence.b.phone(silence.audio(5000, 255));
+  silence.say("output", "Never spoken", 3000, 4000);
+  assert.equal(silence.finish().calls[0].turns.length, 0);
+});
+test("private identifiers stay redacted across long pauses and overlapping speech", (t) => {
+  for (const [first, last] of [
+    ["account number is one two three", "four five six"],
+    ["member id is", "H12345"],
+    ["one two three", "four five six"],
+    ["password is", "violetcloud"],
+    ["one two three", "45678"],
+    ["12345", "six seven eight"],
+  ]) {
+    const { audio, b, say, finish } = setup(t);
+    say("input", first, 0, 200);
+    b.phone(audio(600));
+    say("output", "OK", 350, 500);
+    say("input", last, 1200, 1450);
+    const saved = finish();
+    assert.ok(!JSON.stringify(saved).includes(last));
+    assert.match(saved.context, /\[private\]|\[digits\]/);
+  }
+});
+function sound(b: ReturnType<typeof liveBridge>, ms: number, sample = 0) {
+  for (let i = 0; i < ms; i += 20)
+    b.phone({
+      event: "media",
+      media: { payload: Buffer.alloc(160, sample).toString("base64") },
+    });
+}
+test("a 300 ms acknowledgement preserves playback and sustained speech clears once until quiet", (t) => {
+  const { audio, b, events, say, finish } = setup(t);
+  const first = audio(200);
+  say("output", "Still playing", 0, 200);
+  sound(b, 300);
+  assert.equal(events.filter((e) => e.event === "clear").length, 0);
+  b.phone(first);
+  sound(b, 200, 255);
+  audio(800);
+  sound(b, 600);
+  audio(800);
+  sound(b, 600);
+  assert.equal(events.filter((e) => e.event === "clear").length, 1);
+  sound(b, 200, 255);
+  sound(b, 600);
+  assert.equal(events.filter((e) => e.event === "clear").length, 2);
+  assert.equal(finish().calls[0].turns[0].text, "Still playing");
 });

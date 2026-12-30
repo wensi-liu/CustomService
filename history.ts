@@ -45,7 +45,10 @@ export function redact(text: string) {
       /\b(?:dob|date of birth|social security|ssn|member id|password|passcode|verification code|account number)\b[^.!?]*/gi,
       "[private]",
     )
-    .replace(/(?:\d[ .()\/-]*){7,}/g, "[digits] ")
+    .replace(
+      /(?:(?:\d|\b(?:zero|oh|one|two|three|four|five|six|seven|eight|nine)\b)[ ,.()\/-]*){7,}/gi,
+      "[digits] ",
+    )
     .replace(
       /(?:\b(?:zero|oh|one|two|three|four|five|six|seven|eight|nine)\b[ ,.-]*){4,}/gi,
       "[digits] ",
