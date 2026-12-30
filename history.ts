@@ -39,13 +39,21 @@ import {
 import { join } from "node:path";
 
 // Transcription can insert sentence breaks inside an identifier.
-const privateField =
-  /\b(?:dob|date of birth|social security|ssn|member id|password|passcode|verification code|account number)\b[^.!?]*(?:[.!?]+\s*(?=(?:(?:um+|uh+|erm+)[,\s]+)?(?:\d|[a-z]{1,3}[- ]?\d|(?:zero|oh|one|two|three|four|five|six|seven|eight|nine)\b))[^.!?]+)*/gi;
+// After punctuation consume only the resumed value. "One moment" and
+// "In 30 days" introduce ordinary sentences, while "H 12345" is an ID.
+const spokenDigit = String.raw`\b(?:zero|oh|one|two|three|four|five|six|seven|eight|nine)\b`;
+const digitGroup = String.raw`(?:\d+|${spokenDigit})`;
+const prefix = String.raw`(?:um+|uh+|erm+|it[’\x27]s|it\s+is)`;
+const identifier = String.raw`(?:(?:[a-z]{1,3}-?|[a-z]\s+)?\d+|${spokenDigit}[,\s-]+${digitGroup})(?:[,\s-]+${digitGroup})*`;
+const privateField = new RegExp(
+  String.raw`\b(?:dob|date of birth|social security|ssn|member id|password|passcode|verification code|account number)\b[^.!?]*(?:[.!?]+\s*(?:${prefix}[,\s]+)?${identifier})*`,
+  "gi",
+);
+const isolatedPrefix = new RegExp(String.raw`^\s*${prefix}[,\s]*$`, "i");
 
 export function continuesPrivateField(before: string, after: string) {
-  // Hold an isolated hesitation until the next fragment establishes
-  // whether the private value continues. Only probe the boundary here.
-  const filler = /^\s*(?:um+|uh+|erm+)[,\s]*$/i.test(after);
+  // Probe only the boundary while an isolated prefix awaits its value.
+  const filler = isolatedPrefix.test(after);
   const joined = before + " " + after + (filler ? " 0" : "");
   for (const m of joined.matchAll(privateField)) {
     if (m.index < before.length && m.index + m[0].length > before.length)

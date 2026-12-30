@@ -331,3 +331,39 @@ test("unmatched text cannot block subsequent confirmed turns until hangup", (t) 
   assert.equal(log.call.turns[0]?.text, "Confirmed");
   assert.ok(finish().calls[0].gaps.length);
 });
+
+for (const reply of [
+  "One moment, your reference number is 88421.",
+  "In 30 days you will get a letter, reference number 88421.",
+]) {
+  test("keep the full follow-up sentence: " + reply, (t) => {
+    const { say, finish } = setup(t);
+    say("input", "I verified your account number. " + reply, 0, 1500);
+    const saved = finish();
+    assert.equal(saved.calls[0].followUp?.reference, "88421");
+    assert.ok(saved.calls[0].turns[0].text.endsWith(reply));
+    assert.match(saved.context, /88421/);
+  });
+}
+for (const parts of [["It's 56789"], ["It’s", "56789"], ["It is 56 789"]]) {
+  test("redact only the resumed identifier: " + parts.join(" "), (t) => {
+    const { say, finish } = setup(t);
+    say("input", "My account number is 1234.", 0, 500);
+    parts.forEach((part, i) =>
+      say(
+        "input",
+        part +
+          (i === parts.length - 1 ? ", your reference number is 88421." : ""),
+        1600 + i * 1600,
+        1900 + i * 1600,
+      ),
+    );
+    const saved = finish();
+    const call = saved.calls[0];
+    assert.doesNotMatch(
+      saved.context + " " + call.turns.map((x) => x.text).join(" "),
+      /1234|56 ?789/,
+    );
+    assert.equal(call.followUp?.reference, "88421");
+  });
+}
