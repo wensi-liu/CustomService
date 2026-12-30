@@ -1,11 +1,30 @@
 import { Verification } from "./verification.ts";
 import { writtenInstructions } from "./followup.ts";
 import { Menu, describe } from "./menu.ts";
-import type { Journal } from "./history.ts";
-import { randomUUID } from "node:crypto";
+import type { Journal, Verdict } from "./history.ts";
+import { createHash, randomUUID, timingSafeEqual } from "node:crypto";
+
+// Compare owner keys by digest so neither length nor a shared prefix leaks.
+export function sameKey(a: string, b: string) {
+  if (!a || !b) return false;
+  const digest = (s: string) => createHash("sha256").update(s).digest();
+  return timingSafeEqual(digest(a), digest(b));
+}
 
 export const seconds = 300;
-export const model = "gpt-realtime-mini";
+// Twilio gives up on a verdict after 10 seconds. Allow for a late callback.
+export const detectionSeconds = 10;
+const verdictWait = (detectionSeconds + 5) * 1000;
+const unconfirmed =
+  "Could not confirm that a person answered. Ended without speaking.";
+export { model } from "./pricing.ts";
+const machine = [
+  "machine_start",
+  "machine_end_beep",
+  "machine_end_silence",
+  "machine_end_other",
+  "fax",
+];
 export class Calls {
   journal?: Journal;
   prepared?: (sid: string, push: Send) => ReturnType<typeof bridge>;
@@ -18,6 +37,9 @@ export class Calls {
   status = "Ready";
   started = 0;
   closeStream?: () => void;
+  private human = false;
+  private waiting?: () => void;
+  private gate?: NodeJS.Timeout;
   preflight?: () => Promise<string | undefined>;
   constructor(
     key: string,
@@ -31,13 +53,22 @@ export class Calls {
     this.hangup = hangup;
   }
   async start(key: string, body: unknown) {
-    if (!this.key || key !== this.key) return 401;
+    if (!sameKey(key, this.key)) return 401;
     if (JSON.stringify(body) !== '{"confirm":true}') return 400;
     if (this.path) return 409;
     const path = (this.path = "/media/" + randomUUID());
     this.started = Date.now();
+    this.human = false;
     this.status = "Dialing";
-    this.timer = setTimeout(() => void this.stop(), seconds * 1000);
+    this.timer = setTimeout(
+      () =>
+        void this.stop(
+          "Ended at the " +
+            seconds / 60 +
+            "-minute limit. The partial history is saved.",
+        ),
+      seconds * 1000,
+    );
     try {
       if (this.preflight) {
         this.status = "Checking OpenAI access";
@@ -70,9 +101,69 @@ export class Calls {
     this.status = "Connected";
     if (this.journal) {
       this.journal.call.connected = Date.now();
-      this.journal.checkpoint();
+      try {
+        this.journal.checkpoint(true);
+      } catch {
+        // The stream was accepted, so the call must be ended, not just refused.
+        void this.stop("Could not save the connection. Check local storage.");
+        return false;
+      }
     }
     return true;
+  }
+  // Every call except menu navigation must reach a confirmed person first.
+  get screened() {
+    return this.journal?.call.answerDetection !== false;
+  }
+  // Hold the voice session until Twilio confirms a person, so a greeting can
+  // never reach voicemail. Without a verdict the call ends unspoken.
+  whenAnswered(run: () => void) {
+    if (!this.screened) return run();
+    const release = () => {
+      // Saved with the next checkpoint. A crash before that asks for review.
+      if (this.journal) this.journal.call.released = true;
+      run();
+    };
+    if (this.human) return release();
+    this.waiting = release;
+    this.gate = setTimeout(() => {
+      this.record("unknown");
+      void this.stop(unconfirmed);
+    }, verdictWait);
+  }
+  // Losing the record must never keep a call open.
+  private record(verdict: Verdict) {
+    try {
+      this.journal?.answered(verdict);
+    } catch {
+      console.warn("Could not record the answer verdict");
+    }
+  }
+  answered(path: string, sid: string, by: string) {
+    if (!sid || sid !== this.sid || path !== this.path) return;
+    let verdict: Verdict =
+      by === "human" ? by : machine.includes(by) ? "machine" : "unknown";
+    // After a person, an inconclusive verdict adds nothing. A machine verdict
+    // still ends the call, because approved details could reach a recording.
+    if (this.human && verdict === "unknown") return;
+    if (this.human && verdict === "machine") verdict = "conflict";
+    this.record(verdict);
+    // Navigation expects an automated menu, which has its own speech limits.
+    if (!this.screened) return;
+    if (verdict === "machine")
+      return void this.stop(
+        "Voicemail answered. Ended without leaving a message.",
+      );
+    if (verdict === "conflict")
+      return void this.stop(
+        "Detection reported a person, then voicemail. Ended as a precaution.",
+      );
+    if (verdict === "unknown") return void this.stop(unconfirmed);
+    this.human = true;
+    clearTimeout(this.gate);
+    const run = this.waiting;
+    this.waiting = undefined;
+    run?.();
   }
   completed(path: string, sid: string, status: string) {
     if (!sid || sid !== this.sid || path !== this.path) return;
@@ -91,10 +182,16 @@ export class Calls {
   async stop(message = "Ended") {
     if (!this.path || this.status === "Stopping") return;
     clearTimeout(this.timer);
+    clearTimeout(this.gate);
+    this.waiting = undefined;
     const sid = this.sid;
     const path = this.path;
     this.status = "Stopping";
-    this.closeStream?.();
+    try {
+      this.closeStream?.();
+    } catch {
+      console.warn("Could not close the media stream");
+    }
     this.closeStream = undefined;
     this.prepared = undefined;
     this.sid = undefined;
@@ -197,7 +294,8 @@ export function bridge(
   let item = "",
     bytes = 0,
     heard = 0,
-    seq = 0;
+    seq = 0,
+    asked: number | undefined;
   const marks = new Map<string, number>();
   const texts = new Map<string, string>();
   const done = new Set<string>(),
@@ -352,7 +450,14 @@ export function bridge(
           });
         } else ai({ type: "response.create" });
       }
+      if (e.type === "input_audio_buffer.speech_stopped") asked = Date.now();
       if (e.type === "response.output_audio.delta") {
+        // Only a reply that follows the caller's turn measures responsiveness.
+        if (asked !== undefined) {
+          const waited = Date.now() - asked;
+          asked = undefined;
+          if (waited <= 15000) log?.latency(waited);
+        }
         if (item !== e.item_id) {
           if (marks.size) log?.gap("Playback not confirmed");
           item = e.item_id;

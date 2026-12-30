@@ -12,6 +12,7 @@ import {
   type Audit,
 } from "./memory.ts";
 import { revision, type Tracker } from "./tracker.ts";
+import { model as voice, ratesFor, type Rates } from "./pricing.ts";
 import type { Figures } from "./aetna.ts";
 import type { Snapshot } from "./profile.ts";
 import {
@@ -21,6 +22,7 @@ import {
   createDecipheriv,
 } from "node:crypto";
 import {
+  existsSync,
   mkdirSync,
   readFileSync,
   writeFileSync,
@@ -52,9 +54,19 @@ type Turn = {
   at: number;
 };
 type Mode = "phone" | "simulation";
+// A conflict is a machine reported after a person.
+export type Verdict = "human" | "machine" | "unknown" | "conflict";
 export type Attempt = {
   audit?: Audit;
   navigationModel?: string;
+  // Null for an offline simulation, which uses no provider. Absent only on
+  // attempts saved before models were recorded.
+  model: string | null;
+  rates: Rates | null;
+  answerDetection?: boolean;
+  answer?: Verdict;
+  // Set only on screened calls: whether the assistant was allowed to speak.
+  released?: boolean;
   followUp?: FollowUp;
   id: string;
   mode: Mode;
@@ -63,7 +75,13 @@ export type Attempt = {
   approvedFields: string[];
   started: number;
   updated: number;
-  estimate: { twilio: number | null; openai: number | null };
+  // Null means unknown. Detection is billed per call, not by stream time.
+  estimate: {
+    twilio: number | null;
+    detection?: number | null;
+    openai: number | null;
+  };
+  latency?: { count: number; total: number; max: number };
   connected?: number;
   ended?: number;
   status: string;
@@ -89,6 +107,19 @@ export type Case = {
   note: string;
   calls: Attempt[];
 };
+// A refusal the owner can act on. Everything else stays a generic failure.
+export class Refused extends Error {
+  code: number;
+  constructor(code: number, message: string) {
+    super(message);
+    this.code = code;
+  }
+}
+export function refusal(e: unknown, fallback: number) {
+  return e instanceof Refused
+    ? { code: e.code, error: e.message }
+    : { code: fallback };
+}
 const valid = /^[a-f0-9]{8}-(?:[a-f0-9]{4}-){3}[a-f0-9]{12}$/;
 function directory(path: string) {
   mkdirSync(path, { recursive: true, mode: 0o700 });
@@ -114,10 +145,57 @@ export class History {
     for (const c of this.list()) {
       for (const call of c.calls)
         if (!call.ended) {
+          this.recover(c, call);
           call.gaps.push("Session interrupted. Last turn may be incomplete.");
           this.save(c, call, "Interrupted");
         }
     }
+  }
+  // A live call writes only its own files, so an attempt left in progress is
+  // rebuilt from those committed files before it is marked interrupted. A file
+  // that exists but cannot be read is set aside untouched, because the save
+  // that follows would replace it, and its gap pauses dialing until reviewed.
+  private recover(c: Case, call: Attempt) {
+    const prefix = "calls/" + call.id + "/";
+    const folder = join(this.file(c.id), prefix);
+    const present = existsSync(folder) ? readdirSync(folder) : [];
+    const gaps: string[] = [];
+    const load = (file: string, label: string, ok: (x: any) => boolean) => {
+      const aside = file + ".unreadable-";
+      // An earlier recovery may have stopped after setting the file aside.
+      let damaged = present.some((x) => x.startsWith(aside));
+      let value;
+      if (present.includes(file))
+        try {
+          value = JSON.parse(this.read(c.id, prefix + file));
+          if (!ok(value)) throw Error("Unexpected content");
+        } catch {
+          value = undefined;
+          damaged = true;
+          renameSync(join(folder, file), join(folder, aside + randomUUID()));
+        }
+      if (damaged)
+        gaps.push(label + " unreadable at recovery. Original file preserved.");
+      return value;
+    };
+    const state = load(
+      "status.json.enc",
+      "Status",
+      (x) => Array.isArray(x?.gaps) && !!x.usage,
+    );
+    if (state) Object.assign(call, state);
+    const audit = load("context.json.enc", "Context audit", (x) =>
+      Array.isArray(x?.reviews),
+    );
+    if (audit) call.audit = audit;
+    const turns = load(
+      "transcript.json.enc",
+      "Transcript",
+      (x) =>
+        Array.isArray(x) && x.every((turn) => typeof turn?.text === "string"),
+    );
+    if (turns?.length > call.turns.length) call.turns = turns;
+    call.gaps.push(...gaps);
   }
   private file(id: string) {
     if (!valid.test(id)) throw Error("Invalid case");
@@ -178,20 +256,30 @@ export class History {
     data: Record<string, unknown>,
     filter: (s: string) => string,
   ) {
-    const c = this.get(id);
+    let c: Case;
+    try {
+      c = this.get(id);
+    } catch {
+      throw new Refused(404, "That case is no longer available.");
+    }
     const call = c.calls.find((x) => x.id === data.call);
+    if (!call) throw new Refused(404, "That attempt is not in this case.");
     if (
-      !call ||
-      !call.ended ||
-      scopeOf(call) !== "phone" ||
-      c.memory?.through !== call.id ||
       typeof data.text !== "string" ||
       !data.text.trim() ||
       data.text.length > 5000
     )
-      throw Error("Invalid checkpoint");
+      throw new Refused(400, "A checkpoint needs 1 to 5,000 characters.");
+    if (!call.ended || scopeOf(call) !== "phone")
+      throw new Refused(409, "Only a completed phone attempt can be reviewed.");
+    if (c.memory?.through !== call.id)
+      throw new Refused(
+        409,
+        "A newer attempt exists. Review the latest one instead.",
+      );
     const audit = (call.audit ??= { scope: "phone", reviews: [] });
-    if (data.revision !== audit.reviews.length) throw Error("Stale checkpoint");
+    if (data.revision !== audit.reviews.length)
+      throw new Refused(409, "This checkpoint changed elsewhere. Reopen it.");
     const previous = c.calls.find(
       (x) => x !== call && x.audit?.scope === "phone" && x.audit.reviews.length,
     );
@@ -301,9 +389,15 @@ export class History {
         mode === "phone" &&
         !!snapshot.fields.name,
       approvedFields: Object.keys(snapshot?.fields ?? {}),
+      model: mode === "simulation" ? null : voice,
+      rates: mode === "simulation" ? null : ratesFor(voice),
+      // Navigation is meant to reach a machine, so only other calls screen.
+      answerDetection: mode === "phone" && !navigation,
+      released: mode === "phone" && !navigation ? false : undefined,
       started: Date.now(),
       updated: Date.now(),
-      estimate: { twilio: null, openai: null },
+      estimate: { twilio: null, detection: null, openai: null },
+      latency: { count: 0, total: 0, max: 0 },
       status: "In progress",
       turns: [],
       gaps: consent ? [] : ["Transcription disabled"],
@@ -321,7 +415,55 @@ export class History {
     this.save(c, call);
     return new Journal(this, c, call, consent, snapshot);
   }
-  // The authenticated case snapshot is authoritative. Derived files are scoped to the attempt.
+  // Hot path during a call: only this attempt's own files are rewritten, so
+  // the case record is not re-encrypted for every turn, mark and usage event.
+  live(c: Case, call: Attempt) {
+    this.price(call);
+    this.attemptFiles(c, call);
+  }
+  private price(call: Attempt) {
+    call.updated = call.ended ?? Date.now();
+    if (call.mode === "simulation") {
+      call.estimate = { twilio: null, detection: 0, openai: null };
+      return;
+    }
+    const u = call.usage;
+    const elapsed = call.connected ? call.updated - call.connected : 0;
+    // Attempts saved before rates were recorded ran on the pilot Mini card.
+    const r = (call.rates ??= ratesFor((call.model ??= voice)));
+    call.estimate = {
+      twilio: call.connected
+        ? Math.max(1, Math.ceil(elapsed / 60000)) * r.minute
+        : null,
+      // Detection runs once a call is answered, which a connected stream or a
+      // verdict proves. Otherwise it is unknown whether the fee applies.
+      detection: !call.answerDetection
+        ? 0
+        : call.connected || call.answer
+          ? r.detection
+          : null,
+      openai: u.responses
+        ? (r.audioIn * u.audioIn +
+            r.audioOut * u.audioOut +
+            r.textIn * (u.input - u.audioIn) +
+            r.textOut * (u.output - u.audioOut)) /
+          1e6
+        : null,
+    };
+  }
+  private attemptFiles(c: Case, call: Attempt, status?: string) {
+    const prefix = "calls/" + call.id + "/";
+    directory(join(this.file(c.id), "calls"));
+    directory(join(this.file(c.id), prefix));
+    const { turns, summary, audit, ...state } = call;
+    if (audit)
+      this.write(c.id, prefix + "context.json.enc", JSON.stringify(audit));
+    this.write(c.id, prefix + "status.json.enc", JSON.stringify(state));
+    this.write(c.id, prefix + "transcript.json.enc", JSON.stringify(turns));
+    if (status) this.write(c.id, prefix + "summary.md.enc", summary);
+  }
+  // The authenticated case snapshot is authoritative. Written at each
+  // milestone: creation, connection and exit, including failures.
   save(c: Case, call?: Attempt, status?: string) {
     if (call && status) {
       call.status = status;
@@ -329,23 +471,7 @@ export class History {
       call.summary = summarize(call);
       if (!call.navigationModel) call.followUp = summarizeReply(call.turns);
     }
-    if (call) {
-      call.updated = call.ended ?? Date.now();
-      const u = call.usage;
-      const elapsed = call.connected ? call.updated - call.connected : 0;
-      call.estimate = {
-        twilio: call.connected
-          ? Math.max(1, Math.ceil(elapsed / 60000)) * 0.0184
-          : null,
-        openai: u.responses
-          ? (10 * u.audioIn +
-              20 * u.audioOut +
-              0.6 * (u.input - u.audioIn) +
-              2.4 * (u.output - u.audioOut)) /
-            1e6
-          : null,
-      };
-    }
+    if (call) this.price(call);
     this.prepare(c);
     if (call && status) {
       const audit = (call.audit ??= { scope: scopeOf(call), reviews: [] });
@@ -354,17 +480,7 @@ export class History {
     this.write(c.id, "case.json.enc", JSON.stringify(c));
     if (!call || status || call.ended)
       this.write(c.id, "context.md.enc", c.context);
-    if (call) {
-      const prefix = "calls/" + call.id + "/";
-      directory(join(this.file(c.id), "calls"));
-      directory(join(this.file(c.id), prefix));
-      const { turns, summary, audit, ...state } = call;
-      if (audit)
-        this.write(c.id, prefix + "context.json.enc", JSON.stringify(audit));
-      this.write(c.id, prefix + "status.json.enc", JSON.stringify(state));
-      this.write(c.id, prefix + "transcript.json.enc", JSON.stringify(turns));
-      if (status) this.write(c.id, prefix + "summary.md.enc", summary);
-    }
+    if (call) this.attemptFiles(c, call, status);
   }
 }
 
@@ -402,8 +518,20 @@ export class Journal {
       this.checkpoint();
     }
   }
-  checkpoint() {
-    if (!this.call.ended) this.db.save(this.c, this.call);
+  // Operational outcome only, so it is recorded with or without consent.
+  answered(verdict: Verdict) {
+    if (this.call.ended || this.call.answer === verdict) return;
+    this.call.answer = verdict;
+    if (verdict === "conflict" && this.call.released)
+      this.call.gaps.push(
+        "Answer detection conflict. The call may have reached a recording.",
+      );
+    this.checkpoint();
+  }
+  checkpoint(milestone = false) {
+    if (this.call.ended) return;
+    if (milestone) this.db.save(this.c, this.call);
+    else this.db.live(this.c, this.call);
   }
   gap(reason: string) {
     if (this.call.ended || this.call.gaps.includes(reason)) return;
@@ -443,6 +571,15 @@ export class Journal {
           [...this.times.keys()].indexOf(b.id),
     );
     this.checkpoint();
+  }
+  // Operational timing only, so it is recorded with or without consent. Kept in
+  // memory until the next checkpoint: a write here would delay the reply audio.
+  latency(ms: number) {
+    if (this.call.ended || ms < 0) return;
+    const l = (this.call.latency ??= { count: 0, total: 0, max: 0 });
+    l.count++;
+    l.total += ms;
+    l.max = Math.max(l.max, ms);
   }
   usage(id: string, u: any) {
     if (!id || !u || this.seen.has(id) || this.call.ended) return;

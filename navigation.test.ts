@@ -141,6 +141,59 @@ test("a single local approval authorizes one isolated attempt and never retries"
   assert.equal(await run("owner", { confirm: "Aetna navigation only" }), 409);
   assert.equal(attempts, 1);
 });
+test("a machine verdict never ends navigation, in the menu or after a transfer", async (t) => {
+  const { db } = setup(t);
+  let hangups = 0;
+  const calls = new Calls(
+    "owner",
+    async () => "CA",
+    async () => {
+      hangups++;
+    },
+  );
+  await oneNavigation(db, calls)("owner", { confirm: "Aetna navigation only" });
+  const path = calls.path!,
+    log = calls.journal!;
+  assert.equal(calls.screened, false);
+  assert.ok(calls.attach(path, "CA"));
+  const phone: any[] = [];
+  const b = navigationBridge(
+    "MZ",
+    () => {},
+    (x) => phone.push(x),
+    log,
+    (reason) => void calls.stop(reason),
+  );
+  b.ai({ type: "session.updated", session: { model: "gpt-realtime-mini" } });
+  calls.answered(path, "CA", "machine_start");
+  assert.equal(calls.status, "Connected");
+  b.ai({
+    type: "conversation.item.input_audio_transcription.completed",
+    item_id: "transfer",
+    transcript: "Connecting you now.",
+  });
+  calls.answered(path, "CA", "machine_start");
+  assert.equal(calls.status, "Connected");
+  assert.equal(hangups, 0);
+  assert.equal(log.call.answer, "machine");
+  // Speech stays disabled after the transfer regardless of the verdict.
+  b.ai({
+    type: "response.output_audio.delta",
+    response_id: "r",
+    delta: "AA==",
+  });
+  b.ai({
+    type: "response.done",
+    response: {
+      id: "r",
+      status: "completed",
+      output: [{ content: [{ transcript: "Claims." }] }],
+    },
+  });
+  assert.equal(phone.length, 0);
+  await calls.stop();
+  assert.equal(hangups, 1);
+});
 test("wait through a paused greeting and persist the next prompt before requesting a decision", (t) => {
   const { b, ai, phone, answer, log, stops } = setup(t);
   b.ai({ type: "session.updated", session: { model: "gpt-realtime-mini" } });

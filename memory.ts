@@ -25,6 +25,19 @@ export function scopeOf(x: Attempt): Scope {
       : x.mode)
   );
 }
+// Screening never released the conversation, so nobody was spoken to or
+// transcribed and there is nothing to review or carry forward. Real gaps,
+// damaged files and crashes still need a review. So do attempts saved without
+// `released`: earlier builds could speak before detection finished.
+const consent = ["Transcription disabled", "Owner stopped transcription"];
+function unspoken(x: Attempt) {
+  return (
+    x.released === false &&
+    !x.turns.length &&
+    x.status !== "Interrupted" &&
+    x.gaps.every((g) => consent.includes(g))
+  );
+}
 function interrupted(x: Attempt) {
   return (
     x.gaps.length > 0 ||
@@ -83,6 +96,7 @@ export function historyFor(c: Case, scope: Scope) {
     (x) =>
       x.ended &&
       scopeOf(x) === scope &&
+      !unspoken(x) &&
       (x.turns.length ||
         x.connected ||
         x.gaps.some((g) => g !== "Transcription disabled") ||

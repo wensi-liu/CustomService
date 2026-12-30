@@ -27,8 +27,11 @@ test(
     ]);
     const key = line.toString().match(/[a-f0-9]{48}/)?.[0];
     assert.ok(key);
+    // Installed Chrome locally on macOS; the bundled build everywhere in CI.
     const browser = await chromium.launch(
-      process.platform === "darwin" ? { channel: "chrome" } : {},
+      process.platform === "darwin" && !process.env.CI
+        ? { channel: "chrome" }
+        : {},
     );
     t.after(() => browser.close());
     const page = await browser.newPage();
@@ -210,7 +213,21 @@ test(
     assert.equal(await page.isChecked("#share-name"), false);
     await page.click("#simulate");
     await page.getByText("Simulating", { exact: true }).waitFor();
+    // Between two turns of a running call the dashboard polls /status several
+    // times. None of them may reload the archive; transitions are excluded
+    // from the window deliberately, since those do refetch once.
+    await page
+      .locator("#script")
+      .getByText(/AI assistant/)
+      .waitFor({ timeout: 8000 });
+    let reloads = 0;
+    const count = (r: { url(): string }) => {
+      if (new URL(r.url()).pathname === "/history") reloads++;
+    };
+    page.on("request", count);
     await page.locator("#script").getByText(/H123/).waitFor({ timeout: 8000 });
+    page.off("request", count);
+    assert.equal(reloads, 0, "history reloaded mid-call");
     await page.click("#stop");
     await page.locator("#status").filter({ hasText: "Ended" }).waitFor();
     await page.click("#replies .reviewReply");
@@ -226,10 +243,11 @@ test(
     await page.click("#saveCase");
     await page.locator("#replies").filter({ hasText: "Received" }).waitFor();
     assert.doesNotMatch(await page.innerText("#brief"), /Synthetic reply/);
-    await page.locator("#history summary").first().click();
+    await page.locator("#history > details > summary").first().click();
+    // Scope to the transcript: the context audit panel quotes the same turns.
     await page
-      .locator("#history")
-      .getByText(/AI assistant/)
+      .locator("#history .turn .text")
+      .filter({ hasText: /AI assistant/ })
       .first()
       .waitFor();
     await page.locator("#history .audit summary").first().click();
@@ -263,6 +281,42 @@ test(
         "Another case",
     );
     assert.doesNotMatch(await page.innerText("#brief"), /H456/);
+    // Approval carries the quote that was on screen when the review opened,
+    // even if a later poll replaces it. No provider or server call is made.
+    const quotes = [
+      { id: "first", text: "Test line · estimated $1.23" },
+      { id: "second", text: "Test line · estimated $4.56" },
+    ];
+    let quote = quotes[0];
+    const idle = { status: "Ready", active: false, started: 0, seconds: 300 };
+    await page.route("**/status", (r) =>
+      new URL(r.request().url()).pathname === "/status"
+        ? r.fulfill({ json: { ...idle, to: "Test line", quote } })
+        : r.continue(),
+    );
+    await page.route("**/profile/review", (r) =>
+      r.fulfill({ json: { code: 200, ticket: "ticket" } }),
+    );
+    const confirmed: string[] = [];
+    await page.route("**/confirm-test", (r) => {
+      confirmed.push(r.request().postDataJSON().quote);
+      return r.fulfill({ status: 409, json: idle });
+    });
+    const shows = (text: string) =>
+      page.locator("#quote").filter({ hasText: text }).waitFor();
+    await shows("$1.23");
+    await page.check("#share-name");
+    await page.click("#dial");
+    assert.match(await page.innerText("#reviewText"), /\$1\.23/);
+    quote = quotes[1];
+    await shows("$4.56");
+    await page.fill("#approvePass", password);
+    const sent = page.waitForResponse("**/confirm-test");
+    await page.click("#approveCall");
+    await sent;
+    assert.deepEqual(confirmed, ["first"]);
+    await page.unrouteAll({ behavior: "wait" });
+    await page.locator("#quote").filter({ hasText: "disabled" }).waitFor();
     await page.click("#manageProfile");
     await page.fill("#profilePass", password);
     page.once("dialog", (d) => d.accept());

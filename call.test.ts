@@ -1,6 +1,7 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { Calls, bridge } from "./call.ts";
+import { setImmediate } from "node:timers/promises";
+import { Calls, bridge, seconds } from "./call.ts";
 
 test("unauthorized, changed destination and unconfirmed requests cannot dial", async () => {
   const calls = new Calls(
@@ -41,6 +42,21 @@ test("one paid attempt, private stream, stop and timeout", async (t) => {
   await start();
   t.mock.timers.tick(300000);
   assert.equal(ended, 2);
+});
+test("the duration cap names the limit it hit", async (t) => {
+  t.mock.timers.enable({ apis: ["setTimeout"] });
+  const calls = new Calls(
+    "owner",
+    async () => "CA9",
+    async () => {},
+  );
+  await calls.start("owner", { confirm: true });
+  calls.attach(calls.path!, "CA9");
+  t.mock.timers.tick(seconds * 1000);
+  await setImmediate();
+  assert.equal(calls.path, undefined);
+  assert.match(calls.status, /limit/i);
+  assert.match(calls.status, new RegExp(String(seconds / 60)));
 });
 test("audio passes both ways, interruption clears playback and truncates at last mark", () => {
   const ai: any[] = [],

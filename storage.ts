@@ -5,10 +5,13 @@ import { randomBytes } from "node:crypto";
 import { existsSync } from "node:fs";
 import { History } from "./history.ts";
 
-function macKey(root: string) {
+export function macKey(
+  root: string,
+  service = "CustomService.test-history.v1",
+) {
   if (process.platform !== "darwin")
     throw Error("Use macOS Keychain for call history");
-  const args = ["-s", "CustomService.test-history.v1", "-a", "owner"];
+  const args = ["-s", service, "-a", "owner"];
   const read = () =>
     spawnSync("/usr/bin/security", ["find-generic-password", ...args, "-w"], {
       encoding: "utf8",
