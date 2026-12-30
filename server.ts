@@ -10,7 +10,7 @@ import { Calls, model, sameKey, seconds } from "./call.ts";
 import { connect, prepareVoice } from "./stream.ts";
 import { openHistory } from "./storage.ts";
 import { desk } from "./desk.ts";
-import { mediaListener, signed } from "./web.ts";
+import { detection, mediaListener, signed } from "./web.ts";
 
 const {
   TWILIO_ACCOUNT_SID: account,
@@ -67,11 +67,7 @@ const calls: Calls = new Calls(
       record: false,
       twiml: xml.toString(),
       statusCallback: url + "/status" + path,
-      // Detect voicemail without delaying a human answer, then hang up silently.
-      machineDetection: "Enable",
-      asyncAmd: "true",
-      asyncAmdStatusCallback: url + "/amd" + path,
-      asyncAmdStatusCallbackMethod: "POST",
+      ...detection(calls.screened, url + "/amd" + path),
       timeLimit: seconds,
       timeout: 25,
     });

@@ -1,12 +1,43 @@
 /**
- * Every dashboard control is reached by id. Input, dialog and button members
- * stay reachable without a cast at each call site, while the standard
- * HTMLElement members keep their real types.
- * @typedef {HTMLElement & Record<string, any>} Control
+ * Every dashboard control is reached by id. A missing or mistyped element is a
+ * markup bug, so it fails at once with the id instead of later as undefined.
+ * @template {HTMLElement} T
  * @param {string} id
- * @returns {Control}
+ * @param {...(new () => T)} types
+ * @returns {T}
  */
-const el = (id) => /** @type {any} */ (document.getElementById(id));
+function find(id, ...types) {
+  const x = document.getElementById(id);
+  for (const type of types) if (x instanceof type) return x;
+  throw Error("Missing or unexpected element #" + id);
+}
+/** @param {string} id */
+const el = (id) => find(id, HTMLElement);
+/** @param {string} id */
+const input = (id) => find(id, HTMLInputElement);
+/** @param {string} id */
+const button = (id) => find(id, HTMLButtonElement);
+/** @param {string} id */
+const select = (id) => find(id, HTMLSelectElement);
+/** @param {string} id */
+const area = (id) => find(id, HTMLTextAreaElement);
+/** @param {string} id */
+const form = (id) => find(id, HTMLFormElement);
+/** @param {string} id */
+const dialog = (id) => find(id, HTMLDialogElement);
+/** @typedef {HTMLInputElement | HTMLButtonElement | HTMLSelectElement | HTMLTextAreaElement} Control */
+/** @type {(new () => Control)[]} */
+const controls = [
+  HTMLInputElement,
+  HTMLButtonElement,
+  HTMLSelectElement,
+  HTMLTextAreaElement,
+];
+/**
+ * Any control that can be disabled.
+ * @param {string} id
+ */
+const control = (id) => find(id, ...controls);
 let key = "",
   busy = false;
 let list = [],
@@ -37,7 +68,7 @@ async function api(path, body = {}) {
 }
 function render() {
   const target = el("history"),
-    q = el("search").value.trim().toLowerCase();
+    q = input("search").value.trim().toLowerCase();
   const expanded = new Set(
     [...target.querySelectorAll("details[open]")].map((x) => x.id),
   );
@@ -61,7 +92,7 @@ function render() {
   const score = (t) =>
     terms.reduce((n, w) => n + Number(t.text.toLowerCase().includes(w)), 0);
   const hits = [];
-  const entries = (el("all").checked ? list : [current()])
+  const entries = (input("all").checked ? list : [current()])
     .flatMap((c) => c.calls.map((call) => ({ call, c })))
     .sort((a, b) => b.call.started - a.call.started);
   let sum = 0,
@@ -170,6 +201,16 @@ function render() {
         node("p", r.text),
       );
     }
+    if (x.answer)
+      d.append(
+        node(
+          "p",
+          "Answered by · " +
+            (x.answer === "human" ? "person" : x.answer) +
+            " · Twilio detection",
+          "muted",
+        ),
+      );
     if (x.navigation) d.append(node("p", x.navigation.join(" → "), "muted"));
     if (x.approvedFields?.length)
       d.append(
@@ -345,7 +386,7 @@ function tableClaims(text, page) {
 }
 const tables = {};
 function setClaims(stage, rows) {
-  const menu = el(stage + "Claim");
+  const menu = select(stage + "Claim");
   tables[stage] = rows;
   menu.hidden = !rows.length;
   menu.replaceChildren(
@@ -367,10 +408,10 @@ function setClaims(stage, rows) {
   );
   menu.onchange = () => {
     const row = rows[menu.value];
-    el(stage + "Paid").value = row ? (row.paid / 100).toFixed(2) : "";
-    el(stage + "Share").value = row ? (row.share / 100).toFixed(2) : "";
-    if (row) el("service").value = row.date;
-    el("reviewed").checked = false;
+    input(stage + "Paid").value = row ? (row.paid / 100).toFixed(2) : "";
+    input(stage + "Share").value = row ? (row.share / 100).toFixed(2) : "";
+    if (row) input("service").value = row.date;
+    input("reviewed").checked = false;
     compare();
   };
 }
@@ -378,14 +419,14 @@ const fingerprints = new Map();
 function loadFigures(values = {}) {
   fingerprints.clear();
   reading++;
-  for (const k of eobFields) el(k).value = values[k] ?? "";
+  for (const k of eobFields) input(k).value = values[k] ?? "";
   for (const stage of ["original", "new"]) {
-    el(stage + "Pdf").value = "";
+    input(stage + "Pdf").value = "";
     el(stage + "Hint").textContent = "";
     setClaims(stage, []);
   }
   el("eobError").textContent = "";
-  el("reviewed").checked = false;
+  input("reviewed").checked = false;
   compare();
 }
 function compare() {
@@ -397,21 +438,21 @@ function compare() {
       currency: "USD",
     });
   const output = el("aetnaDiff");
-  el("saveEob").disabled = true;
+  button("saveEob").disabled = true;
   const selectedRows = ["original", "new"]
-    .map((stage) => tables[stage]?.[el(stage + "Claim").value])
+    .map((stage) => tables[stage]?.[select(stage + "Claim").value])
     .filter(Boolean);
   if (new Set(selectedRows.map((row) => row.date)).size > 1) {
     output.textContent =
       "These claims have different service dates. Review them in separate cases.";
     return;
   }
-  if (selectedRows.some((row) => row.date !== el("service").value)) {
+  if (selectedRows.some((row) => row.date !== input("service").value)) {
     output.textContent = "The service date does not match the selected claim.";
     return;
   }
   for (const k of amounts) {
-    const value = el(k).value.trim();
+    const value = input(k).value.trim();
     if (!value) continue;
     if (!/^\d{1,8}(\.\d{1,2})?$/.test(value)) {
       output.textContent =
@@ -444,23 +485,23 @@ function compare() {
   if (v.newPaid == null && v.newShare == null)
     lines.push("Ask Aetna whether a revised EOB is available.");
   output.textContent = lines.join("\n");
-  el("saveEob").disabled =
-    !el("reviewed").checked || Object.keys(v).length === 0;
+  button("saveEob").disabled =
+    !input("reviewed").checked || Object.keys(v).length === 0;
 }
 for (const k of eobFields)
-  el(k).oninput = () => {
-    el("reviewed").checked = false;
+  input(k).oninput = () => {
+    input("reviewed").checked = false;
     compare();
   };
-el("reviewed").onchange = compare;
-el("aetnaOpen").onclick = () => {
+input("reviewed").onchange = compare;
+button("aetnaOpen").onclick = () => {
   editingCase = selected;
   el("eobCase").textContent = "Case · " + current().name;
-  el("removeEob").hidden = !current().aetna;
+  button("removeEob").hidden = !current().aetna;
   loadFigures(current().aetna);
-  el("aetnaDialog").showModal();
+  dialog("aetnaDialog").showModal();
 };
-el("eobDemo").onclick = () =>
+button("eobDemo").onclick = () =>
   loadFigures({
     originalPaid: "800.00",
     newPaid: "0",
@@ -469,8 +510,8 @@ el("eobDemo").onclick = () =>
     bill: "800.00",
     paid: "200.00",
   });
-el("closeEob").onclick = () => el("aetnaDialog").close();
-el("aetnaDialog").onclose = () => {
+button("closeEob").onclick = () => dialog("aetnaDialog").close();
+dialog("aetnaDialog").onclose = () => {
   editingCase = undefined;
   loadFigures();
 };
@@ -479,22 +520,22 @@ async function saveFigures(figures) {
     if (!editingCase || editingCase !== selected) return;
     await api("/aetna", {
       id: editingCase,
-      reviewed: figures === null || el("reviewed").checked,
+      reviewed: figures === null || input("reviewed").checked,
       figures,
     });
     current().aetna = figures;
     eobStatus();
-    el("aetnaDialog").close();
+    dialog("aetnaDialog").close();
   } catch {
     el("eobError").textContent =
       "Could not save. Check the numbers and date, and end any active call.";
   }
 }
-el("saveEob").onclick = () =>
+button("saveEob").onclick = () =>
   saveFigures(
-    Object.fromEntries(eobFields.map((k) => [k, el(k).value.trim()])),
+    Object.fromEntries(eobFields.map((k) => [k, input(k).value.trim()])),
   );
-el("removeEob").onclick = () => {
+button("removeEob").onclick = () => {
   if (confirm("Remove the saved Aetna figures for this case?"))
     saveFigures(null);
 };
@@ -504,7 +545,7 @@ const labelsForAmount = {
     /\b(?:you owe|you may owe|your share|patient responsibility|member responsibility|amount you owe)\s*:?\s*\$\s*([\d,]+\.\d{2})(?!\d)/gi,
 };
 for (const stage of ["original", "new"]) {
-  const picker = el(stage + "Pdf");
+  const picker = input(stage + "Pdf");
   picker.onchange = async () => {
     const file = picker.files[0];
     if (!file) return;
@@ -512,10 +553,12 @@ for (const stage of ["original", "new"]) {
     const hint = el(stage + "Hint");
     setClaims(stage, []);
     hint.textContent = "Reading in your browser…";
-    for (const k of Object.keys(labelsForAmount)) el(stage + k).value = "";
-    el("reviewed").checked = false;
+    for (const k of Object.keys(labelsForAmount)) input(stage + k).value = "";
+    input("reviewed").checked = false;
     compare();
-    const pickers = ["originalPdf", "newPdf", "eobDemo", "reviewed"].map(el);
+    const pickers = ["originalPdf", "newPdf", "eobDemo", "reviewed"].map(
+      control,
+    );
     pickers.forEach((x) => (x.disabled = true));
     let task;
     try {
@@ -570,7 +613,7 @@ for (const stage of ["original", "new"]) {
       for (const [k, items] of Object.entries(found)) {
         const label = k === "Paid" ? "Plan paid" : "Your share";
         if (items.length === 1) {
-          el(stage + k).value = items[0].amount;
+          input(stage + k).value = items[0].amount;
           results.push(label + " suggested from page " + items[0].page);
         } else
           results.push(
@@ -588,7 +631,7 @@ for (const stage of ["original", "new"]) {
       task?.destroy().catch(() => {});
       picker.value = "";
       pickers.forEach((x) => (x.disabled = false));
-      el("reviewed").checked = false;
+      input("reviewed").checked = false;
       compare();
     }
   };
@@ -672,13 +715,13 @@ function drawReplies(c) {
       el("replySource").textContent = f.evidence
         ? "Representative excerpt · " + f.evidence
         : "Check the call history for the original wording.";
-      el("replyReason").value = f.reason ?? "";
-      el("replyState").value = f.state;
-      el("replyChannel").value = f.channel;
-      el("replyReference").value = f.reference;
-      el("replyDue").value = f.due;
+      input("replyReason").value = f.reason ?? "";
+      select("replyState").value = f.state;
+      select("replyChannel").value = f.channel;
+      input("replyReference").value = f.reference;
+      input("replyDue").value = f.due;
       el("replyError").textContent = "";
-      el("replyDialog").showModal();
+      dialog("replyDialog").showModal();
     };
     row.append(review);
     if (!closed && !received) {
@@ -689,26 +732,26 @@ function drawReplies(c) {
     target.append(row);
   }
 }
-el("cancelReply").onclick = () => el("replyDialog").close();
-el("replyForm").onsubmit = async (event) => {
+button("cancelReply").onclick = () => dialog("replyDialog").close();
+form("replyForm").onsubmit = async (event) => {
   event.preventDefault();
-  el("saveReply").disabled = true;
+  button("saveReply").disabled = true;
   try {
     const data = {
       ...reviewing,
-      reason: el("replyReason").value,
-      state: el("replyState").value,
-      channel: el("replyChannel").value,
-      reference: el("replyReference").value,
-      due: el("replyDue").value,
+      reason: input("replyReason").value,
+      state: select("replyState").value,
+      channel: select("replyChannel").value,
+      reference: input("replyReference").value,
+      due: input("replyDue").value,
     };
     await api("/review-reply", data);
     await refresh(data.id);
-    el("replyDialog").close();
+    dialog("replyDialog").close();
   } catch (error) {
     el("replyError").textContent = error.message;
   } finally {
-    el("saveReply").disabled = false;
+    button("saveReply").disabled = false;
   }
 };
 function drawCase() {
@@ -836,51 +879,51 @@ function drawCase() {
     row.append(remove);
   }
 }
-el("editCase").onclick = () => openCase();
+button("editCase").onclick = () => openCase();
 function openCase(link) {
   replyTo = link;
   const t = current().tracker;
-  el("caseForm").reset();
+  form("caseForm").reset();
   el("caseTitle").textContent = link
     ? "Record reply · " + link.slice(0, 8)
     : "Update " + current().name;
-  el("kind").disabled = !!link;
+  select("kind").disabled = !!link;
   const simulation = current().calls.some(
     (x) => x.id === link && x.mode === "simulation",
   );
-  el("useSummary").disabled = simulation;
-  el("useSummary").closest("label").hidden = simulation;
-  el("entryText").required = !!link;
-  el("entryText").placeholder = link
+  input("useSummary").disabled = simulation;
+  input("useSummary").closest("label").hidden = simulation;
+  area("entryText").required = !!link;
+  area("entryText").placeholder = link
     ? "Paste or summarize the written reply. Use synthetic details only."
     : "Record the source, key facts and unresolved questions";
   el("trackError").textContent = "";
-  el("phase").value = link ? "Review" : (t?.status ?? "Open");
-  el("due").value = t?.due ?? "";
-  el("nextAction").value = t?.next ?? "";
+  select("phase").value = link ? "Review" : (t?.status ?? "Open");
+  input("due").value = t?.due ?? "";
+  input("nextAction").value = t?.next ?? "";
   for (const field of ["disputed", "recovered"])
-    el(field).value = ((t?.[field] ?? 0) / 100).toFixed(2);
-  el("eventDate").value = today();
-  el("caseDialog").showModal();
+    input(field).value = ((t?.[field] ?? 0) / 100).toFixed(2);
+  input("eventDate").value = today();
+  dialog("caseDialog").showModal();
 }
-el("caseDialog").onclose = () => el("caseForm").reset();
-el("cancelCase").onclick = () => el("caseDialog").close();
-el("caseForm").onsubmit = async (event) => {
+dialog("caseDialog").onclose = () => form("caseForm").reset();
+button("cancelCase").onclick = () => dialog("caseDialog").close();
+form("caseForm").onsubmit = async (event) => {
   event.preventDefault();
   const c = current();
-  const file = el("evidence").files[0],
-    text = el("entryText").value.trim(),
-    share = el("useSummary").checked;
+  const file = input("evidence").files[0],
+    text = area("entryText").value.trim(),
+    share = input("useSummary").checked;
   const data = {
     id: c.id,
     version: c.tracker?.version ?? 0,
-    status: el("phase").value,
-    due: el("due").value,
-    next: el("nextAction").value,
-    disputed: el("disputed").value,
-    recovered: el("recovered").value,
+    status: select("phase").value,
+    due: input("due").value,
+    next: input("nextAction").value,
+    disputed: input("disputed").value,
+    recovered: input("recovered").value,
   };
-  el("saveCase").disabled = true;
+  button("saveCase").disabled = true;
   try {
     if (+data.recovered > +data.disputed)
       throw Error("Recovered amount exceeds the disputed amount.");
@@ -889,8 +932,8 @@ el("caseForm").onsubmit = async (event) => {
     if (text)
       data.entry = {
         replyTo,
-        kind: el("kind").value,
-        date: el("eventDate").value,
+        kind: select("kind").value,
+        date: input("eventDate").value,
         text,
         share,
       };
@@ -906,28 +949,28 @@ el("caseForm").onsubmit = async (event) => {
     }
     await api("/track", data);
     await refresh(c.id);
-    el("caseDialog").close();
+    dialog("caseDialog").close();
   } catch (error) {
     el("trackError").textContent = error.message;
   } finally {
-    el("saveCase").disabled = false;
+    button("saveCase").disabled = false;
   }
 };
 function memoryControls() {
   const c = current();
-  el("dial").disabled = active || !ownerPhone || !!c.memory.issues.length;
-  el("checkpoint").disabled = active || !c.memory.through;
+  button("dial").disabled = active || !ownerPhone || !!c.memory.issues.length;
+  button("checkpoint").disabled = active || !c.memory.through;
 }
-el("cancelMemory").onclick = () => el("memoryDialog").close();
-el("checkpoint").onclick = () => {
+button("cancelMemory").onclick = () => dialog("memoryDialog").close();
+button("checkpoint").onclick = () => {
   const c = current(),
     call = c.calls.find((x) => x.id === c.memory.through);
   if (active || !call) return;
-  const input = el("checkpointText"),
-    check = el("checkedMemory"),
-    save = el("saveMemory");
+  const written = area("checkpointText"),
+    check = input("checkedMemory"),
+    save = button("saveMemory");
   el("memoryError").textContent = "";
-  input.value = call.audit?.reviews.at(-1)?.text ?? c.draft;
+  written.value = call.audit?.reviews.at(-1)?.text ?? c.draft;
   check.checked = false;
   const sources = el("sources");
   sources.replaceChildren();
@@ -955,11 +998,11 @@ el("checkpoint").onclick = () => {
     sources.append(d);
   }
   function validate() {
-    el("countMemory").textContent = input.value.length + " / 5000 characters";
+    el("countMemory").textContent = written.value.length + " / 5000 characters";
     save.disabled =
-      !check.checked || !input.value.trim() || input.value.length > 5000;
+      !check.checked || !written.value.trim() || written.value.length > 5000;
   }
-  input.oninput = () => {
+  written.oninput = () => {
     check.checked = false;
     validate();
   };
@@ -972,31 +1015,31 @@ el("checkpoint").onclick = () => {
         id: c.id,
         call: call.id,
         revision: call.audit?.reviews.length ?? 0,
-        text: input.value,
+        text: written.value,
       });
-      el("memoryDialog").close();
+      dialog("memoryDialog").close();
       await refresh(c.id);
     } catch (e) {
       el("memoryError").textContent = e.message;
       validate();
     }
   };
-  el("memoryDialog").showModal();
+  dialog("memoryDialog").showModal();
 };
 function choose(id) {
   if (id !== selected) {
-    el("all").checked = false;
-    el("search").value = "";
+    input("all").checked = false;
+    input("search").value = "";
   }
   const draft =
-    selected === id && el("note").dataset.saved !== el("note").value
-      ? el("note").value
+    selected === id && area("note").dataset.saved !== area("note").value
+      ? area("note").value
       : undefined;
   selected = id;
   drawCase();
   eobStatus();
   resetSharing();
-  el("cases").value = id;
+  select("cases").value = id;
   el("brief").textContent = current().context || "No phone history yet.";
   const { memory: m, navigationMemory: n } = current();
   el("memoryState").textContent =
@@ -1008,11 +1051,11 @@ function choose(id) {
     ? "Separate navigation memory · " + n.text
     : "";
   memoryControls();
-  el("note").value = draft ?? current().note;
-  el("note").dataset.saved = current().note;
-  el("delete").disabled = active;
-  el("consent").checked = false;
-  el("menuMode").checked = false;
+  area("note").value = draft ?? current().note;
+  area("note").dataset.saved = current().note;
+  button("delete").disabled = active;
+  input("consent").checked = false;
+  input("menuMode").checked = false;
   render();
 }
 async function refresh(id = selected) {
@@ -1021,7 +1064,7 @@ async function refresh(id = selected) {
     await api("/create", { name: "Hospital rehearsal" });
     list = (await api("/history")).cases;
   }
-  el("cases").replaceChildren(...list.map((c) => new Option(c.name, c.id)));
+  select("cases").replaceChildren(...list.map((c) => new Option(c.name, c.id)));
   choose(list.some((c) => c.id === id) ? id : list[0].id);
   loaded = true;
 }
@@ -1034,24 +1077,24 @@ function action(fn) {
     }
   };
 }
-el("cases").onchange = () => choose(el("cases").value);
-el("new").onclick = () => {
+select("cases").onchange = () => choose(select("cases").value);
+button("new").onclick = () => {
   el("newPanel").hidden = !el("newPanel").hidden;
 };
-el("create").onclick = action(async () => {
-  const r = await api("/create", { name: el("newName").value });
+button("create").onclick = action(async () => {
+  const r = await api("/create", { name: input("newName").value });
   el("newPanel").hidden = true;
-  el("newName").value = "";
+  input("newName").value = "";
   await refresh(r.id);
 });
-el("save").onclick = action(async () => {
-  const note = el("note").value;
+button("save").onclick = action(async () => {
+  const note = area("note").value;
   const id = selected;
   await api("/note", { id, note });
-  if (id === selected) el("note").dataset.saved = note;
+  if (id === selected) area("note").dataset.saved = note;
   await refresh();
 });
-el("delete").onclick = action(async () => {
+button("delete").onclick = action(async () => {
   if (
     confirm("Delete " + current().name + " and its entire encrypted history?")
   ) {
@@ -1059,9 +1102,9 @@ el("delete").onclick = action(async () => {
     await refresh();
   }
 });
-el("search").oninput = render;
-el("all").onchange = render;
-el("withdraw").onclick = action(async () => {
+input("search").oninput = render;
+input("all").onchange = render;
+button("withdraw").onclick = action(async () => {
   await api("/withdraw");
   await update("/status");
 });
@@ -1075,22 +1118,22 @@ function patch(attempt, caseId) {
   else c.calls[i] = { ...c.calls[i], ...attempt };
   return true;
 }
-async function update(path, ticket) {
+async function update(path, ticket, quote) {
   if (busy && path === "/status") return;
   busy = true;
   try {
     const s = await api(path, {
       id: selected,
       ticket,
-      menu: el("menuMode").checked,
-      consent: el("consent").checked,
+      menu: input("menuMode").checked,
+      consent: input("consent").checked,
       confirm: path === "/confirm-test",
       context: path === "/confirm-test" ? current()?.context : undefined,
-      // The model named in the reviewed quote, not a client choice.
-      model: path === "/confirm-test" ? quoted : undefined,
+      // The quote the owner reviewed, even if polling has since changed it.
+      quote,
     });
     if (!loaded) el("error").textContent = "";
-    el("login").hidden = true;
+    form("login").hidden = true;
     el("desk").hidden = false;
     el("status").textContent = s.status;
     const changed = active !== s.active;
@@ -1112,18 +1155,16 @@ async function update(path, ticket) {
     } else if (active && patch(s.attempt, s.case)) render();
     const last = current()?.calls[0];
     el("menuStatus").textContent = active
-      ? (last?.navigation?.join(" → ") ?? "")
+      ? last?.answerDetection && last.connected && !last.answer
+        ? "Waiting to confirm that a person answered. Say hello."
+        : (last?.navigation?.join(" → ") ?? "")
       : "";
     el("script").textContent =
       s.status === "Simulating"
         ? last?.turns.at(-1)?.text || "Dialing the test line…"
         : "";
-    el("quote").textContent = s.to
-      ? s.to +
-        " · " +
-        s.model +
-        " · 5 min limit · estimated $0.17 for 5 min plus context and fees"
-      : "Paid calls disabled. See setup in README.md.";
+    el("quote").textContent =
+      s.quote?.text ?? "Paid calls disabled. See setup in README.md.";
     for (const id of [
       "menuMode",
       "simulate",
@@ -1139,33 +1180,34 @@ async function update(path, ticket) {
       "note",
       "delete",
     ])
-      el(id).disabled = active;
+      control(id).disabled = active;
     for (const control of el("replies").querySelectorAll("button"))
       control.disabled = active;
     ownerPhone = s.to;
-    quoted = s.model;
+    quoted = s.quote?.id ?? "";
     el("sharing").hidden = active || !profile.version;
     memoryControls();
-    el("stop").disabled = !active;
-    el("withdraw").hidden = !active || s.status === "Simulating";
+    button("stop").disabled = !active;
+    button("withdraw").hidden = !active || s.status === "Simulating";
   } catch (e) {
     el("error").textContent = e.message;
   } finally {
     busy = false;
   }
 }
-el("login").onsubmit = async (e) => {
+form("login").onsubmit = async (e) => {
   e.preventDefault();
-  key = el("key").value.trim();
-  el("key").value = "";
+  key = input("key").value.trim();
+  input("key").value = "";
   await update("/status");
-  if (el("login").hidden) setInterval(() => update("/status"), 1000);
+  if (form("login").hidden) setInterval(() => update("/status"), 1000);
 };
-el("simulate").onclick = () => update("/simulate");
-el("stop").onclick = () => update("/stop");
+button("simulate").onclick = () => update("/simulate");
+button("stop").onclick = () => update("/stop");
 let profile = { version: "", fields: [], organizations: [] },
   ownerPhone = "",
   quoted = "",
+  reviewedQuote = "",
   review;
 const labels = {
   name: "Legal name",
@@ -1181,9 +1223,9 @@ const labels = {
   account: "Hospital account",
 };
 function shareOptions() {
-  el("introduce").checked = false;
-  el("introduce").disabled = true;
-  const org = profile.organizations[Number(el("recipient").value)];
+  input("introduce").checked = false;
+  input("introduce").disabled = true;
+  const org = profile.organizations[Number(select("recipient").value)];
   const options = [...profile.fields, ...(org?.fields || [])];
   el("shareFields").replaceChildren(
     ...options.map((f) => {
@@ -1193,8 +1235,8 @@ function shareOptions() {
       box.id = "share-" + f;
       if (f === "name")
         box.onchange = () => {
-          el("introduce").disabled = !box.checked;
-          if (!box.checked) el("introduce").checked = false;
+          input("introduce").disabled = !box.checked;
+          if (!box.checked) input("introduce").checked = false;
         };
       box.value = f;
       label.append(box, " " + labels[f]);
@@ -1203,16 +1245,16 @@ function shareOptions() {
   );
 }
 function resetSharing() {
-  el("recipient").replaceChildren(
+  select("recipient").replaceChildren(
     new Option("Personal fields only", "-1"),
     ...profile.organizations.map((org, i) => new Option(org.label, String(i))),
   );
   shareOptions();
 }
-el("recipient").onchange = shareOptions;
+select("recipient").onchange = shareOptions;
 async function loadProfile() {
   profile = (await api("/profile/status")).profile;
-  el("manageProfile").textContent = profile.version
+  button("manageProfile").textContent = profile.version
     ? "Manage profile"
     : "Create profile";
   el("profileInfo").textContent = profile.version
@@ -1252,7 +1294,7 @@ function addOrg(values = {}) {
   group.append(remove);
   el("orgs").append(group);
 }
-el("addOrg").onclick = () => addOrg();
+button("addOrg").onclick = () => addOrg();
 function editProfile(values) {
   el("personalFields").replaceChildren(
     ...["name", "dob", "email", "phone", "address", "last4", "ssn"].map((f) =>
@@ -1262,45 +1304,45 @@ function editProfile(values) {
   el("orgs").replaceChildren();
   for (const row of values.organizations || []) addOrg(row);
   el("profileFields").hidden = false;
-  el("revealProfile").hidden = true;
-  el("profilePass").readOnly = !!profile.version;
+  button("revealProfile").hidden = true;
+  input("profilePass").readOnly = !!profile.version;
   refreshLock();
 }
 let lockTimer;
 function refreshLock() {
   clearTimeout(lockTimer);
-  lockTimer = setTimeout(() => el("profileDialog").close(), 120000);
+  lockTimer = setTimeout(() => dialog("profileDialog").close(), 120000);
 }
-el("profileDialog").oninput = refreshLock;
+dialog("profileDialog").oninput = refreshLock;
 function lockProfile() {
   clearTimeout(lockTimer);
   el("profileFields").hidden = true;
   el("personalFields").replaceChildren();
   el("orgs").replaceChildren();
-  el("profilePass").value = "";
-  el("profilePass").readOnly = false;
+  input("profilePass").value = "";
+  input("profilePass").readOnly = false;
   el("profileError").textContent = "";
 }
-el("manageProfile").onclick = () => {
+button("manageProfile").onclick = () => {
   lockProfile();
   el("passLabel").textContent = profile.version
     ? "Enter your profile passphrase"
     : "Create a passphrase (12+ characters). Keep it safe. It cannot be reset.";
-  el("deleteProfile").hidden = !profile.version;
-  el("revealProfile").hidden = !profile.version;
+  button("deleteProfile").hidden = !profile.version;
+  button("revealProfile").hidden = !profile.version;
   if (!profile.version) editProfile({});
-  el("profileDialog").showModal();
+  dialog("profileDialog").showModal();
   refreshLock();
 };
-el("profileDialog").onclose = lockProfile;
-el("closeProfile").onclick = () => el("profileDialog").close();
+dialog("profileDialog").onclose = lockProfile;
+button("closeProfile").onclick = () => dialog("profileDialog").close();
 function readFields(container) {
   return Object.fromEntries(
     [...container.querySelectorAll("input")].map((n) => [n.name, n.value]),
   );
 }
 async function manage(op) {
-  const pass = el("profilePass").value;
+  const pass = input("profilePass").value;
   if (pass.length < 12) {
     el("profileError").textContent = "Use at least 12 characters.";
     return;
@@ -1329,70 +1371,75 @@ async function manage(op) {
   try {
     const result = await api("/profile/" + op, data);
     if (op === "reveal") {
-      if (el("profileDialog").open) editProfile(result.values);
+      if (dialog("profileDialog").open) editProfile(result.values);
       return;
     }
     await loadProfile();
-    el("profileDialog").close();
+    dialog("profileDialog").close();
   } catch {
     el("profileError").textContent =
       "Check your passphrase and unique organization names. Refresh if the profile changed.";
   }
 }
 for (const op of ["save", "reveal", "delete"])
-  el(op + "Profile").onclick = () => manage(op);
-el("approval").onclose = () => {
-  el("approvePass").value = "";
+  button(op + "Profile").onclick = () => manage(op);
+dialog("approval").onclose = () => {
+  input("approvePass").value = "";
   review = undefined;
 };
-el("cancelReview").onclick = () => el("approval").close();
-el("approveCall").onclick = async () => {
-  const requested = review;
-  el("approveCall").disabled = true;
+button("cancelReview").onclick = () => dialog("approval").close();
+button("approveCall").onclick = async () => {
+  const requested = review,
+    agreed = reviewedQuote;
+  button("approveCall").disabled = true;
   try {
     const r = await api("/profile/review", {
       ...requested,
-      pass: el("approvePass").value,
+      pass: input("approvePass").value,
     });
-    if (!el("approval").open || requested !== review) return;
-    el("approval").close();
+    if (!dialog("approval").open || requested !== review) return;
+    dialog("approval").close();
     resetSharing();
-    await update("/confirm-test", r.ticket);
+    await update("/confirm-test", r.ticket, agreed);
   } catch {
     el("approvalError").textContent =
       "Approval failed. Check your passphrase or refresh the case.";
   } finally {
-    el("approveCall").disabled = false;
+    button("approveCall").disabled = false;
   }
 };
 
-el("dial").onclick = () => {
-  if (el("note").value !== current().note) {
+button("dial").onclick = () => {
+  if (area("note").value !== current().note) {
     alert("Save your notes before calling.");
     return;
   }
   const fields = [...el("shareFields").querySelectorAll("input:checked")].map(
     (x) => /** @type {HTMLInputElement} */ (x).value,
   );
-  if (el("menuMode").checked && (!el("consent").checked || fields.length)) {
+  if (
+    input("menuMode").checked &&
+    (!input("consent").checked || fields.length)
+  ) {
     alert(
       "For keypad navigation, enable transcription and uncheck all profile fields.",
     );
     return;
   }
   if (fields.length) {
+    reviewedQuote = quoted;
     review = {
       id: selected,
       version: profile.version,
       to: ownerPhone,
-      introduce: el("introduce").checked,
-      org: Number(el("recipient").value),
+      introduce: input("introduce").checked,
+      org: Number(select("recipient").value),
       fields,
     };
     el("reviewText").textContent =
       current().name +
       " · " +
-      el("recipient").selectedOptions[0].textContent +
+      select("recipient").selectedOptions[0].textContent +
       "\n" +
       el("quote").textContent +
       "\n\nSend to OpenAI for this call only: " +
@@ -1401,30 +1448,31 @@ el("dial").onclick = () => {
         ? ". The greeting will say “I’m calling on behalf of” followed by the approved name."
         : ".") +
       " The assistant can speak these details. Transcript " +
-      (el("consent").checked ? "on" : "off") +
+      (input("consent").checked ? "on" : "off") +
       ".\n\nPhone memory\n" +
       el("brief").textContent;
     el("approvalError").textContent = "";
-    el("approval").showModal();
+    dialog("approval").showModal();
     return;
   }
+  const agreed = quoted;
   if (
     confirm(
       "Start a paid test using the displayed memory for " +
         current().name +
         "? " +
         el("quote").textContent +
-        (el("menuMode").checked
+        (input("menuMode").checked
           ? " · Automatic billing keypad enabled · Up to five single digits"
           : "") +
         " · Transcript " +
-        (el("consent").checked ? "on" : "off") +
+        (input("consent").checked ? "on" : "off") +
         "\n\nPhone memory\n" +
         el("brief").textContent,
     )
   ) {
-    el("dial").disabled = true;
-    el("stop").disabled = false;
-    update("/confirm-test");
+    button("dial").disabled = true;
+    button("stop").disabled = false;
+    update("/confirm-test", undefined, agreed);
   }
 };

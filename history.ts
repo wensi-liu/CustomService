@@ -22,6 +22,7 @@ import {
   createDecipheriv,
 } from "node:crypto";
 import {
+  existsSync,
   mkdirSync,
   readFileSync,
   writeFileSync,
@@ -53,11 +54,16 @@ type Turn = {
   at: number;
 };
 type Mode = "phone" | "simulation";
+export type Verdict = "human" | "machine" | "unknown";
 export type Attempt = {
   audit?: Audit;
   navigationModel?: string;
-  model: string;
-  rates: Rates;
+  // Null for an offline simulation, which uses no provider. Absent only on
+  // attempts saved before models were recorded.
+  model: string | null;
+  rates: Rates | null;
+  answerDetection?: boolean;
+  answer?: Verdict;
   followUp?: FollowUp;
   id: string;
   mode: Mode;
@@ -138,23 +144,50 @@ export class History {
     }
   }
   // A live call writes only its own files, so an attempt left in progress is
-  // rebuilt from those committed files before it is marked interrupted.
+  // rebuilt from those committed files before it is marked interrupted. A file
+  // that exists but cannot be read is set aside untouched, because the save
+  // that follows would replace it, and its gap pauses dialing until reviewed.
   private recover(c: Case, call: Attempt) {
     const prefix = "calls/" + call.id + "/";
-    const load = (name: string) => {
-      try {
-        return JSON.parse(this.read(c.id, prefix + name));
-      } catch {
-        return undefined;
-      }
+    const folder = join(this.file(c.id), prefix);
+    const present = existsSync(folder) ? readdirSync(folder) : [];
+    const gaps: string[] = [];
+    const load = (file: string, label: string, ok: (x: any) => boolean) => {
+      const aside = file + ".unreadable-";
+      // An earlier recovery may have stopped after setting the file aside.
+      let damaged = present.some((x) => x.startsWith(aside));
+      let value;
+      if (present.includes(file))
+        try {
+          value = JSON.parse(this.read(c.id, prefix + file));
+          if (!ok(value)) throw Error("Unexpected content");
+        } catch {
+          value = undefined;
+          damaged = true;
+          renameSync(join(folder, file), join(folder, aside + randomUUID()));
+        }
+      if (damaged)
+        gaps.push(label + " unreadable at recovery. Original file preserved.");
+      return value;
     };
-    const state = load("status.json.enc");
-    if (state && typeof state === "object") Object.assign(call, state);
-    const audit = load("context.json.enc");
+    const state = load(
+      "status.json.enc",
+      "Status",
+      (x) => Array.isArray(x?.gaps) && !!x.usage,
+    );
+    if (state) Object.assign(call, state);
+    const audit = load("context.json.enc", "Context audit", (x) =>
+      Array.isArray(x?.reviews),
+    );
     if (audit) call.audit = audit;
-    const turns = load("transcript.json.enc");
-    if (Array.isArray(turns) && turns.length > call.turns.length)
-      call.turns = turns;
+    const turns = load(
+      "transcript.json.enc",
+      "Transcript",
+      (x) =>
+        Array.isArray(x) && x.every((turn) => typeof turn?.text === "string"),
+    );
+    if (turns?.length > call.turns.length) call.turns = turns;
+    call.gaps.push(...gaps);
   }
   private file(id: string) {
     if (!valid.test(id)) throw Error("Invalid case");
@@ -348,8 +381,10 @@ export class History {
         mode === "phone" &&
         !!snapshot.fields.name,
       approvedFields: Object.keys(snapshot?.fields ?? {}),
-      model: voice,
-      rates: ratesFor(voice),
+      model: mode === "simulation" ? null : voice,
+      rates: mode === "simulation" ? null : ratesFor(voice),
+      // Navigation is meant to reach a machine, so only other calls screen.
+      answerDetection: mode === "phone" && !navigation,
       started: Date.now(),
       updated: Date.now(),
       estimate: { twilio: null, openai: null },
@@ -379,13 +414,18 @@ export class History {
   }
   private price(call: Attempt) {
     call.updated = call.ended ?? Date.now();
+    if (call.mode === "simulation") {
+      call.estimate = { twilio: null, openai: null };
+      return;
+    }
     const u = call.usage;
     const elapsed = call.connected ? call.updated - call.connected : 0;
     // Attempts saved before rates were recorded ran on the pilot Mini card.
     const r = (call.rates ??= ratesFor((call.model ??= voice)));
     call.estimate = {
       twilio: call.connected
-        ? Math.max(1, Math.ceil(elapsed / 60000)) * r.minute
+        ? Math.max(1, Math.ceil(elapsed / 60000)) * r.minute +
+          (call.answerDetection ? r.detection : 0)
         : null,
       openai: u.responses
         ? (r.audioIn * u.audioIn +
@@ -463,6 +503,12 @@ export class Journal {
       this.checkpoint();
     }
   }
+  // Operational outcome only, so it is recorded with or without consent.
+  answered(verdict: Verdict) {
+    if (this.call.ended || this.call.answer === verdict) return;
+    this.call.answer = verdict;
+    this.checkpoint();
+  }
   checkpoint(milestone = false) {
     if (this.call.ended) return;
     if (milestone) this.db.save(this.c, this.call);
@@ -507,14 +553,14 @@ export class Journal {
     );
     this.checkpoint();
   }
-  // Operational timing only, so it is recorded with or without consent.
+  // Operational timing only, so it is recorded with or without consent. Kept in
+  // memory until the next checkpoint: a write here would delay the reply audio.
   latency(ms: number) {
     if (this.call.ended || ms < 0) return;
     const l = (this.call.latency ??= { count: 0, total: 0, max: 0 });
     l.count++;
     l.total += ms;
     l.max = Math.max(l.max, ms);
-    this.checkpoint();
   }
   usage(id: string, u: any) {
     if (!id || !u || this.seen.has(id) || this.call.ended) return;

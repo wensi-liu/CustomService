@@ -1,7 +1,7 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import { Menu } from "./menu.ts";
-import { model } from "./pricing.ts";
+import { model, quoteFor } from "./pricing.ts";
 import { bridge } from "./call.ts";
 import { History } from "./history.ts";
 import { mkdtempSync, rmSync } from "node:fs";
@@ -143,7 +143,7 @@ test("parse a complete multi-option prompt regardless of digit placement", () =>
 
 test("paid menu mode requires consent, excludes profile tickets and is off by default", async (t) => {
   const { desk } = await import("./desk.ts");
-  const { Calls } = await import("./call.ts");
+  const { Calls, seconds } = await import("./call.ts");
   const dir = mkdtempSync(join(tmpdir(), "menu-"));
   t.after(() => rmSync(dir, { recursive: true, force: true }));
   const db = new History(dir, randomBytes(32)),
@@ -159,7 +159,7 @@ test("paid menu mode requires consent, excludes profile tickets and is off by de
       context: "",
       consent: true,
       confirm: true,
-      model,
+      quote: quoteFor(model, seconds, "owner phone").id,
       ...extra,
     });
   assert.equal((await dial({ menu: true, consent: false })).code, 409);

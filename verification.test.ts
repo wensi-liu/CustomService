@@ -6,9 +6,9 @@ import { join } from "node:path";
 import { randomBytes } from "node:crypto";
 import { History } from "./history.ts";
 import { Profile } from "./profile.ts";
-import { Calls, bridge } from "./call.ts";
+import { Calls, bridge, seconds } from "./call.ts";
 import { desk } from "./desk.ts";
-import { model } from "./pricing.ts";
+import { model, quoteFor } from "./pricing.ts";
 
 test(
   "same representative returns after 60s on hold and verifies one approved field at a time",
@@ -51,7 +51,14 @@ test(
       "owner",
       "/confirm-test",
       "test",
-      { id: c.id, context: "", consent: true, confirm: true, ticket, model },
+      {
+        id: c.id,
+        context: "",
+        consent: true,
+        confirm: true,
+        ticket,
+        quote: quoteFor(model, seconds, "owner").id,
+      },
       p,
     );
     assert.equal(start.code, 201);

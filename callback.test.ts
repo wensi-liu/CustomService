@@ -5,7 +5,9 @@ import { once } from "node:events";
 import type { AddressInfo } from "node:net";
 import twilio from "twilio";
 import { Calls } from "./call.ts";
-import { mediaListener } from "./web.ts";
+import { desk } from "./desk.ts";
+import type { History, Journal } from "./history.ts";
+import { detection, mediaListener } from "./web.ts";
 
 const token = "test-auth-token";
 const origin = "https://example.org";
@@ -120,15 +122,78 @@ test("a machine answer ends the call without leaving a message", async (t) => {
   assert.doesNotMatch(calls.status, /message left|left a message/i);
 });
 
-test("an inconclusive or unknown answer verdict leaves the call alone", async (t) => {
-  const { calls, path, post } = await harness(t);
-  assert.ok(calls.attach(path, "CA1"));
+test("without a confirmed person the call ends, but never after one answered", async (t) => {
   for (const AnsweredBy of ["unknown", "", "something_new"]) {
+    const { calls, path, post, hangups } = await harness(t);
+    assert.ok(calls.attach(path, "CA1"));
+    const target = "/amd" + path;
     assert.equal(
-      (await post("/amd" + path, { CallSid: "CA1", AnsweredBy })).status,
+      (await post(target, { CallSid: "CA1", AnsweredBy })).status,
       204,
     );
-    assert.equal(calls.status, "Connected");
+    assert.equal(calls.path, undefined);
+    assert.equal(hangups(), 1);
+    assert.match(calls.status, /without speaking/i);
   }
+  const { calls, path, post } = await harness(t);
+  assert.ok(calls.attach(path, "CA1"));
+  for (const AnsweredBy of ["human", "unknown"])
+    await post("/amd" + path, { CallSid: "CA1", AnsweredBy });
+  assert.equal(calls.status, "Connected");
   await calls.stop();
+});
+
+test("a failed journal write never prevents the hangup", async (t) => {
+  const { calls, path, post, hangups } = await harness(t);
+  const broken = () => {
+    throw Error("disk full");
+  };
+  calls.journal = {
+    call: { answerDetection: true },
+    answered: broken,
+    navigate: broken,
+    checkpoint: broken,
+    withdraw: broken,
+    finish: broken,
+  } as unknown as Journal;
+  const response = await post("/amd" + path, {
+    CallSid: "CA1",
+    AnsweredBy: "machine_start",
+  });
+  assert.equal(response.status, 204);
+  assert.equal(hangups(), 1);
+  assert.equal(calls.path, undefined);
+});
+
+test("withdrawing consent hangs up even when storage fails", async (t) => {
+  const { calls, hangups } = await harness(t);
+  const broken = () => {
+    throw Error("disk full");
+  };
+  calls.journal = {
+    call: {},
+    withdraw: broken,
+    finish: broken,
+  } as unknown as Journal;
+  const result = await desk({} as History, calls, "", "/withdraw", "owner", {});
+  assert.equal(result.code, 200);
+  assert.equal(hangups(), 1);
+});
+
+test("an exception while handling a callback is contained", async (t) => {
+  const { calls, path, post } = await harness(t);
+  t.mock.method(console, "warn", () => {});
+  calls.completed = () => {
+    throw Error("unexpected");
+  };
+  const fields = { CallSid: "CA1", CallStatus: "completed" };
+  assert.equal((await post("/status" + path, fields)).status, 500);
+});
+
+test("answer detection is requested only for screened calls", () => {
+  const on = detection(true, "https://example.org/amd/x");
+  assert.equal(on.machineDetection, "Enable");
+  assert.equal(on.asyncAmd, "true");
+  assert.equal(on.asyncAmdStatusCallback, "https://example.org/amd/x");
+  assert.deepEqual(detection(false, "https://example.org/amd/x"), {});
 });

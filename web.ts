@@ -1,8 +1,20 @@
 import twilio from "twilio";
 import type { IncomingMessage, ServerResponse } from "node:http";
-import { Calls, model, sameKey, seconds } from "./call.ts";
+import { Calls, detectionSeconds, model, sameKey, seconds } from "./call.ts";
+import { quoteFor } from "./pricing.ts";
 
 const callbackPath = /^\/(status|amd)(\/media\/[a-f0-9-]{36})$/;
+// Detect voicemail in the background. Speech waits for the verdict locally.
+export function detection(on: boolean, callback: string) {
+  if (!on) return {};
+  return {
+    machineDetection: "Enable",
+    machineDetectionTimeout: detectionSeconds,
+    asyncAmd: "true",
+    asyncAmdStatusCallback: callback,
+    asyncAmdStatusCallbackMethod: "POST",
+  };
+}
 // Twilio posts call progress and answering-machine verdicts to the public
 // media origin. Stream-stop and final callbacks can arrive after local cleanup.
 export function mediaListener(calls: Calls, token: string, origin: string) {
@@ -27,18 +39,28 @@ export function mediaListener(calls: Calls, token: string, origin: string) {
       )
         return void res.writeHead(403).end();
       const [, kind, path] = route;
-      if (kind === "amd")
-        calls.answered(path, fields.CallSid, fields.AnsweredBy);
-      else {
-        if (
-          fields.StreamEvent === "stream-error" &&
-          fields.CallSid === calls.sid
-        )
-          console.warn(
-            "Twilio reported a stream error",
-            fields.StreamError?.match(/\b[1-5]\d\d\b/)?.[0] ?? "unknown",
-          );
-        calls.completed(path, fields.CallSid, fields.CallStatus);
+      try {
+        if (kind === "amd")
+          calls.answered(path, fields.CallSid, fields.AnsweredBy);
+        else {
+          if (
+            fields.StreamEvent === "stream-error" &&
+            fields.CallSid === calls.sid
+          )
+            console.warn(
+              "Twilio reported a stream error",
+              fields.StreamError?.match(/\b[1-5]\d\d\b/)?.[0] ?? "unknown",
+            );
+          calls.completed(path, fields.CallSid, fields.CallStatus);
+        }
+      } catch (e) {
+        // Error class only. Error text can quote case data.
+        console.warn(
+          "Callback failed:",
+          kind,
+          e instanceof Error ? e.name : "unknown error",
+        );
+        return void res.writeHead(500).end();
       }
       res.writeHead(204).end();
     });
@@ -79,7 +101,7 @@ export async function control(
   return {
     code,
     to,
-    model,
+    quote: to ? quoteFor(model, seconds, to) : undefined,
     seconds,
     status: calls.status,
     active: !!calls.path,

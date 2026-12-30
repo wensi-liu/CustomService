@@ -2,8 +2,8 @@ import { Menu, describe } from "./menu.ts";
 import { validatedFigures } from "./aetna.ts";
 import type { Profile, Snapshot } from "./profile.ts";
 import { control } from "./web.ts";
-import { model } from "./pricing.ts";
-import { sameKey, type Calls } from "./call.ts";
+import { model, quoteFor } from "./pricing.ts";
+import { sameKey, seconds, type Calls } from "./call.ts";
 import { refusal, type History } from "./history.ts";
 export async function desk(
   db: History,
@@ -75,7 +75,12 @@ export async function desk(
     return { code: 200, cases: db.list().map((c) => db.preview(c, filter)) };
   }
   if (path === "/withdraw") {
-    calls.journal?.withdraw();
+    try {
+      calls.journal?.withdraw();
+    } catch {
+      // Transcription is already off. A failed write must not keep the call up.
+      console.warn("Could not record the withdrawal");
+    }
     await calls.stop("Transcription stopped by owner");
     return { code: 200 };
   }
@@ -101,7 +106,7 @@ export async function desk(
       (!to ||
         data.confirm !== true ||
         data.context !== preview?.context ||
-        data.model !== model ||
+        data.quote !== quoteFor(model, seconds, to).id ||
         !!preview?.memory.issues.length ||
         typeof data.consent !== "boolean")
     )

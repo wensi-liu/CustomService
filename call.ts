@@ -12,6 +12,11 @@ export function sameKey(a: string, b: string) {
 }
 
 export const seconds = 300;
+// Twilio gives up on a verdict after 10 seconds. Allow for a late callback.
+export const detectionSeconds = 10;
+const verdictWait = (detectionSeconds + 5) * 1000;
+const unconfirmed =
+  "Could not confirm that a person answered. Ended without speaking.";
 export { model } from "./pricing.ts";
 const machine = [
   "machine_start",
@@ -32,6 +37,9 @@ export class Calls {
   status = "Ready";
   started = 0;
   closeStream?: () => void;
+  private human = false;
+  private waiting?: () => void;
+  private gate?: NodeJS.Timeout;
   preflight?: () => Promise<string | undefined>;
   constructor(
     key: string,
@@ -50,6 +58,7 @@ export class Calls {
     if (this.path) return 409;
     const path = (this.path = "/media/" + randomUUID());
     this.started = Date.now();
+    this.human = false;
     this.status = "Dialing";
     this.timer = setTimeout(
       () =>
@@ -96,16 +105,42 @@ export class Calls {
     }
     return true;
   }
-  // A machine answer ends the attempt immediately. No message is ever left.
+  // Every call except menu navigation must reach a confirmed person first.
+  get screened() {
+    return this.journal?.call.answerDetection !== false;
+  }
+  // Hold the voice session until Twilio confirms a person, so a greeting can
+  // never reach voicemail. Without a verdict the call ends unspoken.
+  whenAnswered(run: () => void) {
+    if (!this.screened || this.human) return run();
+    this.waiting = run;
+    this.gate = setTimeout(() => void this.stop(unconfirmed), verdictWait);
+  }
   answered(path: string, sid: string, by: string) {
     if (!sid || sid !== this.sid || path !== this.path) return;
-    if (by === "human") return void this.journal?.navigate("Human answered");
-    if (!machine.includes(by)) {
-      if (by) this.journal?.navigate("Answer detection inconclusive");
+    const verdict =
+      by === "human" ? by : machine.includes(by) ? "machine" : "unknown";
+    try {
+      this.journal?.answered(verdict);
+    } catch {
+      // Losing the record must never keep a call open.
+      console.warn("Could not record the answer verdict");
+    }
+    // Navigation expects an automated menu, which has its own speech limits.
+    if (!this.screened) return;
+    if (verdict === "machine")
+      return void this.stop(
+        "Voicemail answered. Ended without leaving a message.",
+      );
+    if (verdict === "unknown") {
+      if (!this.human) void this.stop(unconfirmed);
       return;
     }
-    this.journal?.navigate("Voicemail or machine detected");
-    void this.stop("Voicemail answered. Ended without leaving a message.");
+    this.human = true;
+    clearTimeout(this.gate);
+    const run = this.waiting;
+    this.waiting = undefined;
+    run?.();
   }
   completed(path: string, sid: string, status: string) {
     if (!sid || sid !== this.sid || path !== this.path) return;
@@ -124,10 +159,16 @@ export class Calls {
   async stop(message = "Ended") {
     if (!this.path || this.status === "Stopping") return;
     clearTimeout(this.timer);
+    clearTimeout(this.gate);
+    this.waiting = undefined;
     const sid = this.sid;
     const path = this.path;
     this.status = "Stopping";
-    this.closeStream?.();
+    try {
+      this.closeStream?.();
+    } catch {
+      console.warn("Could not close the media stream");
+    }
     this.closeStream = undefined;
     this.prepared = undefined;
     this.sid = undefined;

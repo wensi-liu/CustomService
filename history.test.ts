@@ -1,6 +1,13 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { mkdtempSync, rmSync, readFileSync, readdirSync } from "node:fs";
+import {
+  mkdtempSync,
+  rmSync,
+  readFileSync,
+  readdirSync,
+  renameSync,
+  writeFileSync,
+} from "node:fs";
 import { join } from "node:path";
 import { tmpdir } from "node:os";
 import { randomBytes } from "node:crypto";
@@ -63,6 +70,79 @@ test("live turns are written per attempt and recovered after a crash", (t) => {
   assert.equal(call.usage.responses, 1);
   assert.match(call.status, /Interrupted/);
   assert.match(restored.get(a.id).context, /Second detail/);
+});
+test("recovery preserves unreadable evidence and asks for review", (t) => {
+  for (const [name, label] of [
+    ["transcript", /Transcript/],
+    ["context", /Context audit/],
+    ["status", /Status/],
+  ] as const) {
+    const { root, key, db } = fixture(t);
+    const a = db.create("Damaged");
+    const log = db.begin(a.id, "phone", true);
+    log.turn("1", "Billing", "Reference R7");
+    const folder = join(root, a.id, "calls", log.call.id);
+    const file = join(folder, name + ".json.enc");
+    const damaged = readFileSync(file);
+    damaged[20] ^= 1;
+    writeFileSync(file, damaged);
+    const kept = () =>
+      readdirSync(folder).filter((x) =>
+        x.startsWith(name + ".json.enc.unreadable-"),
+      );
+    const saved = new History(root, key).get(a.id);
+    assert.equal(kept().length, 1);
+    assert.deepEqual(readFileSync(join(folder, kept()[0])), damaged);
+    assert.ok(saved.calls[0].gaps.some((g) => label.test(g)));
+    assert.equal(saved.calls[0].gaps.length, 2, "only the damaged part");
+    assert.ok(saved.memory!.issues.length, "dialing waits for review");
+    assert.equal(saved.calls[0].turns.length, name === "transcript" ? 0 : 1);
+    // A second start neither repeats recovery nor touches the evidence.
+    assert.equal(new History(root, key).get(a.id).calls[0].gaps.length, 2);
+    assert.deepEqual(readFileSync(join(folder, kept()[0])), damaged);
+  }
+});
+test("a missing attempt file is not reported as damaged", (t) => {
+  const { root, key, db } = fixture(t);
+  const a = db.create("Missing");
+  const log = db.begin(a.id, "phone", true);
+  const folder = join(root, a.id, "calls", log.call.id);
+  rmSync(join(folder, "transcript.json.enc"));
+  const call = new History(root, key).get(a.id).calls[0];
+  assert.equal(call.gaps.length, 1);
+  assert.ok(!readdirSync(folder).some((x) => x.includes("unreadable")));
+});
+test("a crash between preserving evidence and saving still reports the gap", (t) => {
+  const { root, key, db } = fixture(t);
+  const a = db.create("Twice");
+  const log = db.begin(a.id, "phone", true);
+  const file = join(root, a.id, "calls", log.call.id, "transcript.json.enc");
+  renameSync(file, file + ".unreadable-earlier");
+  const call = new History(root, key).get(a.id).calls[0];
+  assert.ok(call.gaps.some((g) => /Transcript/.test(g)));
+});
+test("the first reply audio is forwarded before any storage write", (t) => {
+  const { db } = fixture(t);
+  const log = db.begin(db.create("Order").id, "phone", true);
+  const events: string[] = [];
+  const checkpoint = log.checkpoint.bind(log);
+  log.checkpoint = (milestone) => {
+    events.push("write");
+    checkpoint(milestone);
+  };
+  const b = bridge(
+    "M",
+    () => {},
+    (e) => events.push(String(e.event)),
+    log,
+  );
+  b.ai({ type: "input_audio_buffer.speech_stopped" });
+  b.ai({ type: "response.output_audio.delta", item_id: "a", delta: "AQID" });
+  assert.deepEqual(events, ["media", "mark"]);
+  b.ai({ type: "response.done", response: { id: "r", usage: {} } });
+  assert.equal(db.get(log.c.id).calls[0].latency?.count, 0);
+  log.finish("Ended");
+  assert.equal(db.get(log.c.id).calls[0].latency?.count, 1);
 });
 test("reply latency is measured from the end of the caller's speech", (t) => {
   t.mock.timers.enable({ apis: ["Date"], now: 10000 });
@@ -256,7 +336,7 @@ test("phone estimate counts started minutes, text and audio and distinguishes mi
     output_token_details: { audio_tokens: 100 },
   });
   log.finish("Ended");
-  assert.equal(log.call.estimate.twilio, 0.0368);
+  assert.equal(log.call.estimate.twilio!.toFixed(4), "0.0443");
   assert.equal(log.call.estimate.openai!.toFixed(5), "0.01036");
   const empty = db.begin(log.c.id, "phone", false);
   empty.finish("Dial failed");

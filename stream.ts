@@ -10,10 +10,13 @@ export function connect(
   const buffered: unknown[] = [];
   let ai: WebSocket | undefined;
   let session: ReturnType<typeof bridge> | undefined;
-  const timeout = setTimeout(() => finish("Voice connection timed out"), 15000);
+  let attached = false;
+  const expire = () =>
+    setTimeout(() => finish("Voice connection timed out"), 15000);
+  let timeout = expire();
   function finish(message = "Ended") {
     clearTimeout(timeout);
-    if ((ai || session) && calls.path === path && calls.status === "Connected")
+    if (attached && calls.path === path && calls.status === "Connected")
       void calls.stop(message);
     else phone.close();
   }
@@ -35,28 +38,38 @@ export function connect(
         }
         return session?.phone(e);
       }
-      if (session || ai || !calls.attach(path, e.start.callSid))
+      if (attached || !calls.attach(path, e.start.callSid))
         return phone.close();
-      if (calls.prepared) {
-        clearTimeout(timeout);
-        const release = calls.closeStream;
-        calls.closeStream = () => {
-          phone.close();
-          release?.();
-        };
-        try {
-          session = calls.prepared(e.start.streamSid, (event) =>
-            phone.send(JSON.stringify(event)),
-          );
-        } catch {
-          void calls.stop("Could not attach verified voice session");
-        }
-        return;
-      }
-      if (calls.preflight) {
+      attached = true;
+      clearTimeout(timeout);
+      if (!calls.prepared && calls.preflight) {
         void calls.stop("Missing verified voice session");
         return;
       }
+      const release = calls.closeStream;
+      calls.closeStream = () => {
+        phone.close();
+        release?.();
+      };
+      // Caller audio before the verdict is dropped, not sent to the model.
+      calls.whenAnswered(() => speak(e.start.streamSid));
+    } catch {
+      fail();
+    }
+  });
+  function speak(streamSid: string) {
+    if (calls.prepared) {
+      try {
+        session = calls.prepared(streamSid, (event) =>
+          phone.send(JSON.stringify(event)),
+        );
+      } catch {
+        void calls.stop("Could not attach verified voice session");
+      }
+      return;
+    }
+    try {
+      timeout = expire();
       const openai = (ai = open());
       calls.closeStream = () => {
         clearTimeout(timeout);
@@ -72,7 +85,7 @@ export function connect(
         if (calls.journal?.call.navigationModel) {
           try {
             session = navigationBridge(
-              e.start.streamSid,
+              streamSid,
               (x) => openai.send(JSON.stringify(x)),
               (x) => phone.send(JSON.stringify(x)),
               calls.journal,
@@ -85,7 +98,7 @@ export function connect(
           return;
         }
         session = bridge(
-          e.start.streamSid,
+          streamSid,
           (x) => openai.send(JSON.stringify(x)),
           (x) => phone.send(JSON.stringify(x)),
           calls.journal,
@@ -111,7 +124,7 @@ export function connect(
     } catch {
       fail();
     }
-  });
+  }
 }
 
 function providerFailure(error?: { code?: string; type?: string }) {
