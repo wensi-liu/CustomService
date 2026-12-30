@@ -72,7 +72,12 @@ export type Attempt = {
   approvedFields: string[];
   started: number;
   updated: number;
-  estimate: { twilio: number | null; openai: number | null };
+  // Null means unknown. Detection is billed per call, not by stream time.
+  estimate: {
+    twilio: number | null;
+    detection?: number | null;
+    openai: number | null;
+  };
   latency?: { count: number; total: number; max: number };
   connected?: number;
   ended?: number;
@@ -387,7 +392,7 @@ export class History {
       answerDetection: mode === "phone" && !navigation,
       started: Date.now(),
       updated: Date.now(),
-      estimate: { twilio: null, openai: null },
+      estimate: { twilio: null, detection: null, openai: null },
       latency: { count: 0, total: 0, max: 0 },
       status: "In progress",
       turns: [],
@@ -415,7 +420,7 @@ export class History {
   private price(call: Attempt) {
     call.updated = call.ended ?? Date.now();
     if (call.mode === "simulation") {
-      call.estimate = { twilio: null, openai: null };
+      call.estimate = { twilio: null, detection: 0, openai: null };
       return;
     }
     const u = call.usage;
@@ -424,9 +429,15 @@ export class History {
     const r = (call.rates ??= ratesFor((call.model ??= voice)));
     call.estimate = {
       twilio: call.connected
-        ? Math.max(1, Math.ceil(elapsed / 60000)) * r.minute +
-          (call.answerDetection ? r.detection : 0)
+        ? Math.max(1, Math.ceil(elapsed / 60000)) * r.minute
         : null,
+      // Detection runs once a call is answered, which a connected stream or a
+      // verdict proves. Otherwise it is unknown whether the fee applies.
+      detection: !call.answerDetection
+        ? 0
+        : call.connected || call.answer
+          ? r.detection
+          : null,
       openai: u.responses
         ? (r.audioIn * u.audioIn +
             r.audioOut * u.audioOut +
@@ -505,7 +516,9 @@ export class Journal {
   }
   // Operational outcome only, so it is recorded with or without consent.
   answered(verdict: Verdict) {
-    if (this.call.ended || this.call.answer === verdict) return;
+    // Once a person has answered, no later verdict relabels the call.
+    if (this.call.ended || ["human", verdict].includes(this.call.answer ?? ""))
+      return;
     this.call.answer = verdict;
     this.checkpoint();
   }

@@ -105,8 +105,9 @@ function render() {
       ((x.ended || Date.now()) - (x.connected || x.started)) / 1000,
     );
     const voice = x.estimate.twilio ?? 0,
+      detection = x.estimate.detection ?? 0,
       ai = x.estimate.openai ?? 0;
-    sum += voice + ai;
+    sum += voice + detection + ai;
     count++;
     const d = node("details", "");
     d.id = "call-" + x.id;
@@ -134,6 +135,10 @@ function render() {
             ? "Free"
             : "Twilio " +
               (voice ? "~$" + voice.toFixed(4) : "unknown") +
+              (x.answerDetection
+                ? " · Answer detection " +
+                  (detection ? "~$" + detection.toFixed(4) : "unknown")
+                : "") +
               " · OpenAI " +
               (u.responses ? "~$" + ai.toFixed(4) : "unknown") +
               " · " +

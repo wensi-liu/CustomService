@@ -290,3 +290,63 @@ test("two checkpoints link across calls and preserve the original evidence", (t)
   assert.match(c.calls[2].audit!.after!.text, /Early detail/);
   assert.match(c.calls[1].audit!.after!.text, /New detail/);
 });
+
+test("a call screened out before any conversation leaves case memory unchanged", async (t) => {
+  t.mock.timers.enable({ apis: ["setTimeout"] });
+  for (const consent of [true, false])
+    for (const verdict of ["machine_start", "unknown", undefined]) {
+      const { db, id } = fixture(t);
+      const earlier = db.begin(id, "phone", true);
+      earlier.turn("1", "Billing", "We will email the decision by 2027-04-07.");
+      earlier.finish("Ended");
+      const before = db.get(id).memory!;
+      assert.match(before.status, /Waiting/);
+      const calls = new Calls(
+        "owner",
+        async () => "CA",
+        async () => {},
+      );
+      calls.journal = db.begin(id, "phone", consent);
+      await calls.start("owner", { confirm: true });
+      const path = calls.path!;
+      assert.ok(calls.attach(path, "CA"));
+      calls.whenAnswered(() => assert.fail("spoke to a machine"));
+      if (verdict) calls.answered(path, "CA", verdict);
+      else t.mock.timers.tick(15000);
+      await new Promise((resolve) => setImmediate(resolve));
+      assert.equal(calls.path, undefined);
+      const saved = db.get(id);
+      assert.deepEqual(saved.memory, before);
+      assert.equal(saved.calls.length, 2);
+      assert.ok(saved.calls[0].connected);
+      assert.ok(saved.calls[0].estimate.twilio);
+      const next = await desk(db, calls, "owner", "/confirm-test", "owner", {
+        id,
+        confirm: true,
+        consent: true,
+        context: saved.context,
+        quote: quoteFor(model, seconds, "owner").id,
+      });
+      assert.equal(next.code, 201);
+      await calls.stop();
+    }
+});
+test("a conversation cut short after a person answered still needs review", async (t) => {
+  const { db, id } = fixture(t);
+  const calls = new Calls(
+    "owner",
+    async () => "CA",
+    async () => {},
+  );
+  calls.journal = db.begin(id, "phone", true);
+  await calls.start("owner", { confirm: true });
+  const path = calls.path!;
+  calls.attach(path, "CA");
+  // Later verdicts cannot relabel a call that already reached a person.
+  for (const by of ["human", "unknown", "machine_start"])
+    calls.answered(path, "CA", by);
+  await calls.stop();
+  const saved = db.get(id);
+  assert.equal(saved.calls[0].answer, "human");
+  assert.ok(saved.memory!.issues.length);
+});

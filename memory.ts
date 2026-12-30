@@ -25,6 +25,17 @@ export function scopeOf(x: Attempt): Scope {
       : x.mode)
   );
 }
+// Screening ended the call before anyone spoke, so there is nothing to review
+// or carry forward. Damaged or interrupted records still need a review.
+function unspoken(x: Attempt) {
+  return (
+    x.answerDetection === true &&
+    (x.answer === "machine" || x.answer === "unknown") &&
+    !x.turns.length &&
+    x.status !== "Interrupted" &&
+    x.gaps.every((g) => g === "Transcription disabled")
+  );
+}
 function interrupted(x: Attempt) {
   return (
     x.gaps.length > 0 ||
@@ -83,6 +94,7 @@ export function historyFor(c: Case, scope: Scope) {
     (x) =>
       x.ended &&
       scopeOf(x) === scope &&
+      !unspoken(x) &&
       (x.turns.length ||
         x.connected ||
         x.gaps.some((g) => g !== "Transcription disabled") ||

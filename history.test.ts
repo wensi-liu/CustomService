@@ -336,7 +336,7 @@ test("phone estimate counts started minutes, text and audio and distinguishes mi
     output_token_details: { audio_tokens: 100 },
   });
   log.finish("Ended");
-  assert.equal(log.call.estimate.twilio!.toFixed(4), "0.0443");
+  assert.equal(log.call.estimate.twilio!.toFixed(4), "0.0368");
   assert.equal(log.call.estimate.openai!.toFixed(5), "0.01036");
   const empty = db.begin(log.c.id, "phone", false);
   empty.finish("Dial failed");

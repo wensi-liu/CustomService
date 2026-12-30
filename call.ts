@@ -1,7 +1,7 @@
 import { Verification } from "./verification.ts";
 import { writtenInstructions } from "./followup.ts";
 import { Menu, describe } from "./menu.ts";
-import type { Journal } from "./history.ts";
+import type { Journal, Verdict } from "./history.ts";
 import { createHash, randomUUID, timingSafeEqual } from "node:crypto";
 
 // Compare owner keys by digest so neither length nor a shared prefix leaks.
@@ -101,7 +101,13 @@ export class Calls {
     this.status = "Connected";
     if (this.journal) {
       this.journal.call.connected = Date.now();
-      this.journal.checkpoint(true);
+      try {
+        this.journal.checkpoint(true);
+      } catch {
+        // The stream was accepted, so the call must be ended, not just refused.
+        void this.stop("Could not save the connection. Check local storage.");
+        return false;
+      }
     }
     return true;
   }
@@ -114,18 +120,24 @@ export class Calls {
   whenAnswered(run: () => void) {
     if (!this.screened || this.human) return run();
     this.waiting = run;
-    this.gate = setTimeout(() => void this.stop(unconfirmed), verdictWait);
+    this.gate = setTimeout(() => {
+      this.record("unknown");
+      void this.stop(unconfirmed);
+    }, verdictWait);
+  }
+  // Losing the record must never keep a call open.
+  private record(verdict: Verdict) {
+    try {
+      this.journal?.answered(verdict);
+    } catch {
+      console.warn("Could not record the answer verdict");
+    }
   }
   answered(path: string, sid: string, by: string) {
     if (!sid || sid !== this.sid || path !== this.path) return;
     const verdict =
       by === "human" ? by : machine.includes(by) ? "machine" : "unknown";
-    try {
-      this.journal?.answered(verdict);
-    } catch {
-      // Losing the record must never keep a call open.
-      console.warn("Could not record the answer verdict");
-    }
+    this.record(verdict);
     // Navigation expects an automated menu, which has its own speech limits.
     if (!this.screened) return;
     if (verdict === "machine")

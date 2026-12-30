@@ -33,7 +33,7 @@ test("an attempt records the model it used and prices from those rates", (t) => 
   log.finish("Ended");
   const call = db.get(id).calls[0];
   const r = call.rates!;
-  assert.equal(call.estimate.twilio, 2 * r.minute + r.detection);
+  assert.equal(call.estimate.twilio, 2 * r.minute);
   assert.equal(
     call.estimate.openai,
     (r.audioIn * 800 + r.audioOut * 400 + r.textIn * 200 + r.textOut * 100) /
@@ -52,7 +52,7 @@ test("a stored attempt keeps its original rates when the pilot rates change", (t
   });
   log.finish("Ended");
   const call = db.get(id).calls[0];
-  assert.equal(call.estimate.twilio, 1 + rates[model].detection);
+  assert.equal(call.estimate.twilio, 1);
   assert.equal(call.estimate.openai, (100 * 10) / 1e6);
 });
 
@@ -112,22 +112,44 @@ test("confirmation is bound to the displayed price, limit and destination", asyn
   await calls.stop();
 });
 
-test("answer detection is charged once per connected call, only when enabled", (t) => {
+test("answer detection is charged once, apart from connected minutes", (t) => {
   const { db, id } = fixture(t);
   for (const navigation of [false, true]) {
     const log = db.begin(id, "phone", true, undefined, navigation);
     assert.equal(log.call.answerDetection, !navigation);
+    log.answered("human");
     log.call.connected = Date.now() - 61000;
     log.checkpoint();
     log.checkpoint();
     log.finish("Ended");
-    const call = db.get(id).calls[0];
-    assert.equal(call.answerDetection, !navigation);
-    assert.equal(
-      call.estimate.twilio!.toFixed(4),
-      navigation ? "0.0368" : "0.0443",
-    );
+    const { estimate } = db.get(id).calls[0];
+    assert.equal(estimate.twilio, 2 * rates[model].minute);
+    assert.equal(estimate.detection, navigation ? 0 : 0.0075);
   }
+});
+
+test("a verdict before the stream attaches still records its known fee", async (t) => {
+  const { db, id } = fixture(t);
+  const calls = new Calls(
+    "owner",
+    async () => "CA",
+    async () => {},
+  );
+  calls.journal = db.begin(id, "phone", true);
+  await calls.start("owner", { confirm: true });
+  calls.answered(calls.path!, "CA", "machine_start");
+  await new Promise((resolve) => setImmediate(resolve));
+  const screened = db.get(id).calls[0];
+  assert.ok(screened.ended);
+  assert.deepEqual(screened.estimate, {
+    twilio: null,
+    detection: 0.0075,
+    openai: null,
+  });
+  // Without an answer or a verdict, whether the fee applies is unknown.
+  const unanswered = db.begin(id, "phone", true);
+  unanswered.finish("no-answer");
+  assert.equal(db.get(id).calls[0].estimate.detection, null);
 });
 
 test("a simulation stays offline with no model or rate card, even after a restart", (t) => {
@@ -139,6 +161,10 @@ test("a simulation stays offline with no model or rate card, even after a restar
     assert.equal(call.model, null);
     assert.equal(call.rates, null);
     assert.equal(call.answerDetection, false);
-    assert.deepEqual(call.estimate, { twilio: null, openai: null });
+    assert.deepEqual(call.estimate, {
+      twilio: null,
+      detection: 0,
+      openai: null,
+    });
   }
 });

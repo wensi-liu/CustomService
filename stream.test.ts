@@ -217,3 +217,29 @@ test("preflight identifies credit errors and never requests generated audio", as
     );
   }
 });
+
+test("a failed connection checkpoint hangs up once and clears the session", async (t) => {
+  const { calls, path, log, phone, attach, greetings, hangups } =
+    await dialed(t);
+  // An unrelated stream is refused without disturbing the pending call.
+  phone.emit(
+    "message",
+    JSON.stringify({ event: "start", start: { callSid: "OTHER" } }),
+  );
+  assert.equal(calls.path, path);
+  assert.equal(calls.status, "Dialing");
+  assert.equal(hangups(), 0);
+  log.checkpoint = () => {
+    throw Error("disk full");
+  };
+  attach();
+  phone.emit("close");
+  await setImmediate();
+  assert.equal(hangups(), 1);
+  assert.equal(calls.sid, undefined);
+  assert.equal(calls.path, undefined);
+  assert.equal(calls.journal, undefined);
+  assert.equal(calls.prepared, undefined);
+  assert.notEqual(calls.status, "Connected");
+  assert.equal(greetings(), 0);
+});
