@@ -60,7 +60,19 @@ export async function desk(
       return { code: 400 };
     }
   }
-  if (path === "/history") return { code: 200, cases: db.list() };
+  if (path === "/review-memory") {
+    if (calls.path) return { code: 409 };
+    try {
+      db.checkpoint(id, data, profile?.filter() ?? ((s) => s));
+      return { code: 200 };
+    } catch {
+      return { code: 409 };
+    }
+  }
+  if (path === "/history") {
+    const filter = profile?.filter() ?? ((s) => s);
+    return { code: 200, cases: db.list().map((c) => db.preview(c, filter)) };
+  }
   if (path === "/withdraw") {
     calls.journal?.withdraw();
     await calls.stop("Transcription stopped by owner");
@@ -82,11 +94,13 @@ export async function desk(
       return { code: 200 };
     }
     const simulation = path === "/simulate";
+    const preview = simulation ? undefined : db.preview(db.get(id), filter);
     if (
       !simulation &&
       (!to ||
         data.confirm !== true ||
-        data.context !== db.get(id).context ||
+        data.context !== preview?.context ||
+        !!preview?.memory.issues.length ||
         typeof data.consent !== "boolean")
     )
       return { code: 409 };

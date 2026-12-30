@@ -35,7 +35,10 @@ export function navigationBridge(
 ) {
   if (!log.allowed || Object.keys(log.identity).length)
     throw Error("Navigation must be isolated");
+  const navigationMemory =
+    log.call.audit?.scope === "navigation" ? log.memory : "";
   log.call.navigationModel = model;
+  if (log.call.audit) log.call.audit.scope = "navigation";
   let ready = false,
     closed = false,
     transferring = false,
@@ -73,7 +76,11 @@ export function navigationBridge(
     type: "session.update",
     session: {
       type: "realtime",
-      instructions,
+      instructions:
+        instructions +
+        (navigationMemory
+          ? " Previous navigation outcome: " + navigationMemory
+          : ""),
       output_modalities: ["audio"],
       audio: {
         input: {
@@ -214,7 +221,7 @@ export function oneNavigation(db: History, calls: Calls) {
     const c =
       db.list().find((x) => x.name === navigationCase) ??
       db.create(navigationCase);
-    const journal = db.begin(c.id, "phone", true);
+    const journal = db.begin(c.id, "phone", true, undefined, true);
     journal.call.navigationModel = model;
     journal.navigate("Navigation only · no profile or case context");
     calls.journal = journal;

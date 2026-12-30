@@ -1,6 +1,6 @@
 import { navigationBridge } from "./navigation.ts";
 import { WebSocket } from "ws";
-import { Calls, bridge } from "./call.ts";
+import { Calls, bridge, model } from "./call.ts";
 export function connect(
   phone: WebSocket,
   calls: Calls,
@@ -13,7 +13,7 @@ export function connect(
   const timeout = setTimeout(() => finish("Voice connection timed out"), 15000);
   function finish(message = "Ended") {
     clearTimeout(timeout);
-    if (ai && calls.path === path && calls.status === "Connected")
+    if ((ai || session) && calls.path === path && calls.status === "Connected")
       void calls.stop(message);
     else phone.close();
   }
@@ -35,7 +35,28 @@ export function connect(
         }
         return session?.phone(e);
       }
-      if (ai || !calls.attach(path, e.start.callSid)) return phone.close();
+      if (session || ai || !calls.attach(path, e.start.callSid))
+        return phone.close();
+      if (calls.prepared) {
+        clearTimeout(timeout);
+        const release = calls.closeStream;
+        calls.closeStream = () => {
+          phone.close();
+          release?.();
+        };
+        try {
+          session = calls.prepared(e.start.streamSid, (event) =>
+            phone.send(JSON.stringify(event)),
+          );
+        } catch {
+          void calls.stop("Could not attach verified voice session");
+        }
+        return;
+      }
+      if (calls.preflight) {
+        void calls.stop("Missing verified voice session");
+        return;
+      }
       const openai = (ai = open());
       calls.closeStream = () => {
         clearTimeout(timeout);
@@ -125,6 +146,114 @@ export function checkRealtime(
         if (e.type === "session.created") finish();
       } catch {
         finish(providerFailure());
+      }
+    });
+  });
+}
+
+// Configure the same socket used for the call. Defer the greeting and menu timer
+// until the signed Twilio stream attaches, even if ringing takes several seconds.
+export function prepareVoice(
+  open: () => WebSocket,
+  calls: Calls,
+): Promise<string | undefined> {
+  const log = calls.journal,
+    path = calls.path;
+  if (!log?.call.audit || !path)
+    return Promise.resolve("Missing approved context");
+  const audit = log.call.audit;
+  return new Promise((resolve) => {
+    const socket = open();
+    let session: ReturnType<typeof bridge> | undefined;
+    let approved = false,
+      closed = false,
+      attached = false;
+    let instructions = "",
+      ack: unknown;
+    let deliver: ((e: Record<string, unknown>) => void) | undefined;
+    const timeout = setTimeout(
+      () => fail("Context confirmation timed out"),
+      12000,
+    );
+    function close() {
+      if (closed) return;
+      closed = true;
+      clearTimeout(timeout);
+      session?.close();
+      socket.close();
+      if (!approved) resolve("Context not confirmed");
+    }
+    function fail(message = providerFailure()) {
+      if (closed || calls.path !== path) return;
+      if (approved) {
+        void calls.stop(message);
+        return;
+      }
+      resolve(message);
+      close();
+    }
+    calls.closeStream = close;
+    socket.on("error", () => fail()).on("close", () => fail());
+    socket.on("open", () => {
+      if (closed || calls.path !== path) return close();
+      try {
+        const send = (event: Record<string, unknown>) => {
+          if (event.type === "session.update")
+            instructions = (event.session as { instructions: string })
+              .instructions;
+          socket.send(JSON.stringify(event));
+        };
+        const audio = (event: Record<string, unknown>) => deliver?.(event);
+        session = log.call.navigationModel
+          ? navigationBridge("", send, audio, log, fail)
+          : bridge(
+              "",
+              send,
+              audio,
+              log,
+              log.call.navigation ||
+                (log.allowed && Object.keys(log.identity).length)
+                ? fail
+                : undefined,
+            );
+      } catch {
+        fail();
+      }
+    });
+    socket.on("message", (raw) => {
+      if (closed || calls.path !== path) return;
+      try {
+        const msg = JSON.parse(raw.toString());
+        if (msg.type === "error" || msg.response?.status === "failed")
+          return fail(
+            providerFailure(msg.error ?? msg.response?.status_details?.error),
+          );
+        if (msg.type === "session.updated") {
+          if (
+            !session ||
+            approved ||
+            !instructions ||
+            msg.session?.instructions !== instructions ||
+            msg.session.model !== model
+          )
+            return fail("Realtime did not confirm the complete context");
+          ack = msg;
+          audit.loaded = Date.now();
+          log.checkpoint();
+          clearTimeout(timeout);
+          calls.prepared = (sid, push) => {
+            if (closed || attached || !session || calls.path !== path)
+              throw Error("Stale voice session");
+            attached = true;
+            deliver = (event) => push({ ...event, streamSid: sid });
+            session.ai(ack);
+            return session;
+          };
+          approved = true;
+          resolve(undefined);
+        } else if (attached) session?.ai(msg);
+      } catch {
+        fail();
       }
     });
   });

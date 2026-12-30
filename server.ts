@@ -7,7 +7,7 @@ import { randomBytes } from "node:crypto";
 import twilio from "twilio";
 import { WebSocket, WebSocketServer } from "ws";
 import { Calls, model, seconds } from "./call.ts";
-import { connect, checkRealtime } from "./stream.ts";
+import { connect, prepareVoice } from "./stream.ts";
 import { openHistory } from "./storage.ts";
 import { desk } from "./desk.ts";
 import { signed } from "./web.ts";
@@ -42,7 +42,7 @@ const openRealtime = () =>
   new WebSocket("wss://api.openai.com/v1/realtime?model=" + model, {
     headers: { Authorization: "Bearer " + api },
   });
-const calls = new Calls(
+const calls: Calls = new Calls(
   key,
   async (path) => {
     if (!client) throw Error();
@@ -75,7 +75,7 @@ const calls = new Calls(
   async (sid) => {
     await client!.calls(sid).update({ status: "completed" });
   },
-  () => checkRealtime(openRealtime),
+  () => prepareVoice(openRealtime, calls),
 );
 
 const navigate =
@@ -114,7 +114,14 @@ createServer(async (req, res) => {
     req.setEncoding("utf8");
     for await (const chunk of req) {
       raw += chunk;
-      if (raw.length > (req.url === "/track" ? 20971520 + 16384 : 16384))
+      if (
+        raw.length >
+        (req.url === "/track"
+          ? 20971520 + 16384
+          : ["/confirm-test", "/review-memory"].includes(req.url ?? "")
+            ? 65536
+            : 16384)
+      )
         return res.writeHead(413).end();
     }
     if (navigate && req.url === "/navigation") {
