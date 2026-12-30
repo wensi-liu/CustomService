@@ -27,7 +27,8 @@ export function scopeOf(x: Attempt): Scope {
 }
 // Screening never released the conversation, so nobody was spoken to or
 // transcribed and there is nothing to review or carry forward. Real gaps,
-// damaged files and crashes still need a review.
+// damaged files and crashes still need a review. So do attempts saved without
+// `released`: earlier builds could speak before detection finished.
 const consent = ["Transcription disabled", "Owner stopped transcription"];
 function unspoken(x: Attempt) {
   return (

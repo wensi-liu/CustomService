@@ -401,6 +401,32 @@ test("real gaps and crashes during screening still need review", async (t) => {
   assert.equal(restored.calls[0].status, "Interrupted");
   assert.ok(restored.memory!.issues.length);
 });
+// Builds before `released` existed could speak before detection finished, so an
+// empty attempt they saved cannot be assumed silent.
+test("a screened attempt saved without a release record needs one review", (t) => {
+  const { db, id, root, key } = fixture(t);
+  const log = db.begin(id, "phone", true);
+  log.call.connected = Date.now();
+  log.answered("machine");
+  delete log.call.released;
+  log.finish("Voicemail answered. Ended without leaving a message.");
+  const restored = new History(root, key);
+  const legacy = restored.get(id);
+  assert.ok(!("released" in legacy.calls[0]));
+  assert.equal(legacy.memory!.issues.length, 1);
+  restored.checkpoint(
+    id,
+    { call: log.call.id, revision: 0, text: "Voicemail only. Nothing said." },
+    (s) => s,
+  );
+  assert.deepEqual(restored.get(id).memory!.issues, []);
+  // The same attempt with the record is known to be silent.
+  const current = restored.begin(id, "phone", true);
+  current.call.connected = Date.now();
+  current.answered("machine");
+  current.finish("Voicemail answered. Ended without leaving a message.");
+  assert.deepEqual(restored.get(id).memory!.issues, []);
+});
 test("a conversation cut short after a person answered still needs review", async (t) => {
   const { db, id, calls, path, released } = await screening(t);
   // An inconclusive verdict adds nothing once a person has answered.
