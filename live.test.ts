@@ -367,3 +367,24 @@ for (const parts of [["It's 56789"], ["It’s", "56789"], ["It is 56 789"]]) {
     assert.equal(call.followUp?.reference, "88421");
   });
 }
+
+test("paused private fields leave no identifier or date suffix in call memory", (t) => {
+  const { say, finish } = setup(t);
+  say("input", "My member ID is.", 0, 300);
+  say("input", "W12AB3456.", 1500, 1800);
+  say("input", "DOB is.", 3000, 3300);
+  say(
+    "input",
+    "1/5/1980. 2 claims were denied, reference number 88421.",
+    4500,
+    5000,
+  );
+  const saved = finish();
+  const call = saved.calls[0];
+  assert.doesNotMatch(
+    saved.context + " " + call.turns.map((x) => x.text).join(" "),
+    /AB3456|1980/,
+  );
+  assert.match(saved.context, /2 claims were denied/);
+  assert.equal(call.followUp?.reference, "88421");
+});
