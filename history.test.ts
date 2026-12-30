@@ -459,3 +459,22 @@ test("owner can withdraw a summary without losing the source or private follow-u
   assert.equal(after.tracker!.status, "Waiting");
   assert.throws(() => db.track(c.id, { version: 1, item, share: true }));
 });
+
+test("preserve claim counts after private fields", () => {
+  for (const count of ["2 claims", "12 claims", "1 claim"]) {
+    const reply = count + " pending, reference number 88421.";
+    assert.equal(
+      redact("I verified your account number. " + reply),
+      "I verified your [private]. " + reply,
+    );
+  }
+});
+for (const value of ["W12AB3456", "1/5/1980", "12/25/1980", "A12-B34X"]) {
+  test("redact a complete resumed value " + value, () => {
+    const field = value.includes("/") ? "DOB" : "member ID";
+    assert.equal(
+      redact(field + " is. " + value + ". Reference 88421."),
+      "[private]. Reference 88421.",
+    );
+  });
+}

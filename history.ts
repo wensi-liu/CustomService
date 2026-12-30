@@ -44,7 +44,11 @@ import { join } from "node:path";
 const spokenDigit = String.raw`\b(?:zero|oh|one|two|three|four|five|six|seven|eight|nine)\b`;
 const digitGroup = String.raw`(?:\d+|${spokenDigit})`;
 const prefix = String.raw`(?:um+|uh+|erm+|it[’\x27]s|it\s+is)`;
-const identifier = String.raw`(?:(?:[a-z]{1,3}-?|[a-z]\s+)?\d+|${spokenDigit}[,\s-]+${digitGroup})(?:[,\s-]+${digitGroup})*`;
+// Keep explicit counts, but do not exempt short private fragments just
+// because an unrelated word follows them.
+const count = String.raw`\d{1,2}\s+(?:claims?|bills?|visits?|payments?|days?|weeks?|months?|years?|hours?|minutes?)\b`;
+const code = String.raw`(?:[a-z]{1,3}-?|[a-z]\s+)?\d[a-z0-9]*(?:[/-][a-z0-9]+)*`;
+const identifier = String.raw`(?!${count})(?:${code}|${spokenDigit}[,\s-]+${digitGroup})(?:[,\s-]+${digitGroup})*`;
 const privateField = new RegExp(
   String.raw`\b(?:dob|date of birth|social security|ssn|member id|password|passcode|verification code|account number)\b[^.!?]*(?:[.!?]+\s*(?:${prefix}[,\s]+)?${identifier})*`,
   "gi",
