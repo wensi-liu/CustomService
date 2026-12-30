@@ -7,4 +7,4 @@ node_modules/
 /.private-cases/
 
 # Personal tool permissions
-/.claude/settings.local.json
+/.claude/settings.local.json*
